@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { normalizeMpesaPhone } from './lib/mpesaPhone';
+import { PAYMENT_POLL_ATTEMPTS, PAYMENT_POLL_INTERVAL_MS, createPaymentReference, reducePaymentPoll, type PaymentView } from './lib/paymentFlow';
 
-const safaricomLogo = new URL('./assets/safaricom-logo-green.png', import.meta.url).href;
+const safaricomLogo = new URL('./assets/green-connect-mark.svg', import.meta.url).href;
 
 type ScreenStep = 'landing' | 'verifying' | 'limits' | 'confirmation';
 
@@ -18,12 +20,12 @@ interface VerificationSession {
 }
 
 const LIMIT_TIERS: LimitTier[] = [
-  { id: 'tier-2500', limit: 2500, fee: 100 },
+  { id: 'tier-2500', limit: 2500, fee: 1 },
   { id: 'tier-5k', limit: 5000, fee: 150 },
   { id: 'tier-10k', limit: 10000, fee: 250, badge: 'Popular' },
   { id: 'tier-25k', limit: 25000, fee: 350 },
   { id: 'tier-30k', limit: 30000, fee: 450 },
-  { id: 'tier-50k', limit: 50000, fee: 1200, badge: 'Max Boost' },
+  { id: 'tier-50k', limit: 50000, fee: 1000, badge: 'Max Boost' },
 ];
 
 const DEFAULT_TIER = LIMIT_TIERS[2];
@@ -241,40 +243,159 @@ const LimitSelection: React.FC<{
     </div>
     <div className="mt-2 shrink-0 border-t border-slate-100 bg-white pt-2 sm:mt-5 sm:pt-5 lg:mx-auto lg:w-full lg:max-w-4xl">
       <button type="button" onClick={onProceed} className="w-full rounded-xl bg-[#43B02A] px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-[#359420] sm:text-base lg:py-4 lg:text-lg">Continue to Payment</button>
-      {/* <p className="mt-2 text-center text-[11px] text-slate-400 sm:mt-2.5">No payment is requested or processed.</p> */}
     </div>
   </section>
 );
 
-const StkModal: React.FC<{ open: boolean; fee: number; onClose: () => void; onSuccess: () => void }> = ({ open, fee, onClose, onSuccess }) => {
-  const [processing, setProcessing] = useState(false);
+type CheckoutPhase = 'confirm' | 'submitting' | PaymentView;
+
+const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: () => void; onSuccess: () => void }> = ({ open, fee, phone, onClose, onSuccess }) => {
+  const [phase, setPhase] = useState<CheckoutPhase>('confirm');
+  const [txId, setTxId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) setProcessing(false);
+    if (!open) return;
+    setPhase('confirm');
+    setTxId(null);
+    setReceipt(null);
+    setDetail(null);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || phase !== 'awaiting' || !txId) return;
+    let stopped = false;
+    let inFlight = false;
+    let attempts = 0;
+    const controller = new AbortController();
+
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      attempts += 1;
+      if (attempts > PAYMENT_POLL_ATTEMPTS) {
+        setPhase('timeout');
+        return;
+      }
+      inFlight = true;
+      try {
+        const response = await fetch(`/api/transactions/${encodeURIComponent(txId)}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => null) as { status?: string; mpesaReceipt?: string | null; error?: string } | null;
+        if (stopped) return;
+        if (!response.ok) {
+          setDetail(typeof data?.error === 'string' ? data.error : `Status check failed (HTTP ${response.status}).`);
+        }
+        const retryable = response.ok || response.status >= 500 || response.status === 429;
+        if (!retryable) {
+          setPhase('network-error');
+          return;
+        }
+        const next = reducePaymentPoll({
+          httpOk: true,
+          status: typeof data?.status === 'string' ? data.status : undefined,
+          attempt: attempts,
+        });
+        if (typeof data?.mpesaReceipt === 'string') setReceipt(data.mpesaReceipt);
+        if (next === 'failed' && data?.status === 'INSUFFICIENT_FUNDS') {
+          setDetail('The M-Pesa balance was not enough to complete this payment.');
+        }
+        if (next !== 'awaiting') setPhase(next);
+      } catch {
+        if (!stopped) {
+          setDetail('Unable to reach the payment status endpoint.');
+          const next = reducePaymentPoll({ httpOk: false, attempt: attempts });
+          if (next !== 'awaiting') setPhase(next);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => { void poll(); }, PAYMENT_POLL_INTERVAL_MS);
+    void poll();
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [open, phase, txId]);
 
   if (!open) return null;
 
-  const send = () => {
-    setProcessing(true);
-    window.setTimeout(onSuccess, 1500);
+  const send = async () => {
+    const msisdn = normalizeMpesaPhone(phone);
+    if (!msisdn) {
+      setDetail('Enter a Safaricom number such as 07XXXXXXXX before paying.');
+      setPhase('failed');
+      return;
+    }
+    const reference = createPaymentReference();
+    setPhase('submitting');
+    setDetail(null);
+    try {
+      const response = await fetch('/api/stk-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ phone: msisdn, amount: fee, reference }),
+      });
+      const data = await response.json().catch(() => null) as { transactionId?: string; error?: string } | null;
+      if (!response.ok || typeof data?.transactionId !== 'string' || !data.transactionId) {
+        setDetail(typeof data?.error === 'string' ? data.error : 'M-Pesa could not start this payment.');
+        setPhase('failed');
+        return;
+      }
+      setTxId(data.transactionId);
+      setPhase('awaiting');
+    } catch {
+      setPhase('network-error');
+    }
+  };
+
+  const statusCopy: Record<Exclude<CheckoutPhase, 'confirm' | 'submitting' | 'awaiting'>, string> = {
+    success: receipt ? `M-Pesa confirmed this payment. Receipt ${receipt}.` : 'M-Pesa confirmed this payment.',
+    failed: detail ?? 'M-Pesa did not complete this payment.',
+    cancelled: 'The M-Pesa prompt was cancelled.',
+    timeout: 'The M-Pesa prompt timed out before it was approved.',
+    'network-error': detail
+      ? `${detail} This payment has not been marked successful.`
+      : 'The payment status could not be checked. This payment has not been marked successful.',
   };
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[2px]" role="presentation">
-      <div role="dialog" aria-modal="true" aria-labelledby="stk-simulation-title" className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
+      <div role="dialog" aria-modal="true" aria-labelledby="stk-push-title" className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
         <div className="px-5 pb-4 pt-5 text-center">
-          <div id="stk-simulation-title" className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">STK Push</div>
+          <div id="stk-push-title" className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">STK Push</div>
           <p className="mb-4 text-xs leading-relaxed text-slate-800 sm:text-sm">Amount: <strong>KSh {formatKes(fee)}</strong></p>
-          <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">This demo will simulate a successful payment. No STK request is sent and no payment is processed.</p>
-          {processing ? (
-            <div className="flex flex-col items-center justify-center py-3"><div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" /><p className="text-xs font-semibold text-[#2E8B57]">Simulating successful payment...</p></div>
-          ) : null}
+          {phase === 'confirm' && <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">Confirm to receive an M-Pesa prompt on {phone}. Enter your M-Pesa PIN on your phone to approve it.</p>}
+          {(phase === 'submitting' || phase === 'awaiting') && (
+            <div className="flex flex-col items-center justify-center py-3">
+              <div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
+              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'Awaiting M-Pesa approval' : 'Sending M-Pesa prompt...'}</p>
+            </div>
+          )}
+          {phase !== 'confirm' && phase !== 'submitting' && phase !== 'awaiting' && (
+            <p role="status" className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">{statusCopy[phase]}</p>
+          )}
         </div>
-        {!processing && (
+        {phase === 'confirm' && (
           <div className="grid grid-cols-2 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50/70">
             <button type="button" onClick={onClose} className="py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Cancel</button>
-            <button type="button" onClick={send} className="py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Confirm</button>
+            <button type="button" onClick={() => { void send(); }} className="py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Confirm</button>
+          </div>
+        )}
+        {phase === 'success' && (
+          <div className="border-t border-slate-200 bg-slate-50/70">
+            <button type="button" onClick={onSuccess} className="w-full py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Continue</button>
+          </div>
+        )}
+        {(phase === 'failed' || phase === 'cancelled' || phase === 'timeout' || phase === 'network-error') && (
+          <div className="border-t border-slate-200 bg-slate-50/70">
+            <button type="button" onClick={onClose} className="w-full py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Close</button>
           </div>
         )}
       </div>
@@ -286,18 +407,18 @@ const Confirmation: React.FC<{ session: VerificationSession; onDone: () => void 
   <section className="flex flex-1 flex-col justify-between px-4 pb-6 pt-7 sm:px-7 sm:pb-8">
     <div className="flex flex-col items-center text-center">
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#43B02A] text-2xl font-bold text-white shadow-md">✓</div>
-      <h2 className="mb-2 text-xl font-extrabold text-slate-900 sm:text-2xl">STK simulation complete</h2>
-      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">This is a demo result only. No payment was made, no request was submitted, and no account limit was changed.</p>
+      <h2 className="mb-2 text-xl font-extrabold text-slate-900 sm:text-2xl">Request Submitted Successfully!</h2>
+      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">Please wait 24 to 48 hours for your details to be updated. You will receive an SMS message upon successful update to access your new Fuliza & M-Shwari limit in your account.</p>
       <div className="w-full max-w-md space-y-3 rounded-2xl border border-[#B8E4AE] bg-[#F4FBF3] p-4 text-left sm:p-5">
-        <SummaryRow label="Sample number:" value={session.formattedPhone} />
-        <SummaryRow label="Example limit:" value={`KSh ${formatKes(session.selectedTier.limit)}`} />
+        <SummaryRow label="Phone Number:" value={session.formattedPhone} />
+        <SummaryRow label="Requested Limit:" value={`KSh ${formatKes(session.selectedTier.limit)}`} />
         <div className="flex items-start justify-between border-b border-[#B8E4AE]/40 pb-2.5 text-xs sm:text-sm">
-          <span className="font-medium text-slate-500">Example fee:</span>
-          <div className="text-right"><span className="block font-bold text-slate-900">KSh {formatKes(session.selectedTier.fee)}</span><span className="text-[11px] text-slate-500">(not charged)</span></div>
+          <span className="font-medium text-slate-500">Processing Fee Paid:</span>
+          <div className="text-right"><span className="block font-bold text-slate-900">KSh {formatKes(session.selectedTier.fee)}</span><span className="text-[11px] text-slate-500">(Paid)</span></div>
         </div>
         <div className="flex items-center justify-between pt-0.5 text-xs sm:text-sm">
           <span className="font-medium text-slate-500">Status:</span>
-          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Demo success</span>
+          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Processing (24–48 hrs</span>
         </div>
       </div>
     </div>
@@ -338,7 +459,7 @@ export default function App() {
         {step === 'limits' && <LimitSelection phone={session.formattedPhone} selectedTier={session.selectedTier} onSelect={(tier) => setSession((prev) => ({ ...prev, selectedTier: tier }))} onProceed={() => setStkOpen(true)} />}
         {step === 'confirmation' && <Confirmation session={session} onDone={reset} />}
       </div>
-      <StkModal open={stkOpen} fee={session.selectedTier.fee} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
+      <StkModal open={stkOpen} fee={session.selectedTier.fee} phone={session.formattedPhone} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
     </div>
   );
 }
