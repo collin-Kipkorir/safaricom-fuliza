@@ -253,6 +253,7 @@ describe('status verification', () => {
       method: 'GET',
       pathname: '/api/transactions/tx-1',
       store,
+      config: config({ stkPushUrl: 'https://other.example/custom/stk-push' }),
       fetchImpl,
     });
 
@@ -284,6 +285,28 @@ describe('status verification', () => {
     expect(response?.body.error).toBe('Payment provider returned a different transaction id.');
     expect(store.getById('tx-1')?.status).toBe('PENDING');
     expect(store.getById('tx-1')?.mpesaReceipt).toBeNull();
+  });
+
+  it('surfaces a sanitized provider rejection and marks permanent errors non-retryable', async () => {
+    const store = await seed();
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
+      error: { message: 'Invalid API credentials' },
+    }, 401));
+    const response = await request({
+      method: 'GET',
+      pathname: '/api/transactions/tx-1',
+      store,
+      fetchImpl,
+    });
+
+    expect(response?.status).toBe(502);
+    expect(response?.body).toMatchObject({
+      error: 'Payment provider rejected the status request.',
+      providerStatus: 401,
+      providerMessage: 'Invalid API credentials',
+      retryable: false,
+    });
+    expect(store.getById('tx-1')?.status).toBe('PENDING');
   });
 
   it.each([

@@ -11,6 +11,8 @@ export const NORMALIZED_STATUSES = [
   'INSUFFICIENT_FUNDS',
 ] as const;
 
+export const DEFAULT_TRANSACTION_QUERY_URL = 'https://api.paylorke.com/api/v1/merchants/payments/transactions';
+
 export type NormalizedStatus = (typeof NORMALIZED_STATUSES)[number];
 
 const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESSFUL', 'SUCCESS', 'PAID', 'APPROVED', 'AUTHORIZED', 'CONFIRMED']);
@@ -46,10 +48,8 @@ export function buildStkPayload(input: StkPayload): StkPayload {
   };
 }
 
-export function transactionQueryUrl(stkPushUrl: string, transactionId: string): string {
-  const trimmed = stkPushUrl.replace(/\/$/, '');
-  const base = trimmed.endsWith('/stk-push') ? trimmed.slice(0, -'/stk-push'.length) : trimmed;
-  return `${base}/transactions/${encodeURIComponent(transactionId)}`;
+export function transactionQueryUrl(transactionId: string): string {
+  return `${DEFAULT_TRANSACTION_QUERY_URL}/${encodeURIComponent(transactionId)}`;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

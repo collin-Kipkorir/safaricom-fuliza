@@ -81,12 +81,28 @@ function validateStkBody(body: unknown, config: PaylorConfig): { phone: string; 
 function safeProviderMessage(payload: unknown, secrets: string[]): string | undefined {
   if (!payload || typeof payload !== 'object') return undefined;
   const record = payload as Record<string, unknown>;
-  const message = record.message ?? record.error;
-  if (typeof message !== 'string') return undefined;
-  const trimmed = message.trim().slice(0, 200);
-  if (!trimmed) return undefined;
-  if (secrets.some((secret) => secret && trimmed.includes(secret))) return undefined;
-  return trimmed;
+  const nested = (value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : null;
+  const data = nested(record.data);
+  const error = nested(record.error);
+  const candidates = [
+    record.message,
+    record.error,
+    record.detail,
+    record.error_description,
+    error?.message,
+    error?.detail,
+    data?.message,
+    data?.error,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim().slice(0, 200);
+    if (trimmed && !secrets.some((secret) => secret && trimmed.includes(secret))) return trimmed;
+  }
+  return undefined;
 }
 
 async function readProviderJson(response: Response): Promise<unknown> {
@@ -110,7 +126,7 @@ async function reconcileTransaction(
 
   let response: Response;
   try {
-    response = await fetchImpl(transactionQueryUrl(config.stkPushUrl, transactionId), {
+    response = await fetchImpl(transactionQueryUrl(transactionId), {
       method: 'GET',
       headers: paylorAuthHeaders(config.apiKey),
     });
@@ -124,6 +140,11 @@ async function reconcileTransaction(
       error: 'Payment provider rejected the status request.',
       providerStatus: response.status,
       providerMessage: safeProviderMessage(payload, [config.apiKey, config.webhookSecret]),
+      retryable: response.status === 404 ||
+        response.status === 408 ||
+        response.status === 425 ||
+        response.status === 429 ||
+        response.status >= 500,
     });
   }
 

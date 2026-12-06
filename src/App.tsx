@@ -283,12 +283,24 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
           cache: 'no-store',
           signal: controller.signal,
         });
-        const data = await response.json().catch(() => null) as { status?: string; mpesaReceipt?: string | null; error?: string } | null;
+        const data = await response.json().catch(() => null) as {
+          status?: string;
+          mpesaReceipt?: string | null;
+          error?: string;
+          providerStatus?: number;
+          providerMessage?: string;
+          retryable?: boolean;
+        } | null;
         if (stopped) return;
         if (!response.ok) {
-          setDetail(typeof data?.error === 'string' ? data.error : `Status check failed (HTTP ${response.status}).`);
+          const providerDetails = typeof data?.providerStatus === 'number'
+            ? ` Paylor HTTP ${data.providerStatus}${typeof data.providerMessage === 'string' ? `: ${data.providerMessage}` : '.'}`
+            : '';
+          setDetail(`${typeof data?.error === 'string' ? data.error : `Status check failed (HTTP ${response.status}).`}${providerDetails}`);
         }
-        const retryable = response.ok || response.status >= 500 || response.status === 429;
+        const retryable = response.ok ||
+          data?.retryable === true ||
+          (data?.retryable === undefined && (response.status >= 500 || response.status === 429));
         if (!retryable) {
           setPhase('network-error');
           return;
