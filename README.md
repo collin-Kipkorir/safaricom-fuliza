@@ -4,7 +4,7 @@ A sample interface for exploring illustrative limit tiers. Account verification 
 
 ## Paylor setup
 
-Copy `.env.example` to `.env`. These variables are read only by the Vite server plugin. Do not put the API key in frontend code or in a `VITE_` variable.
+For local development, copy `.env.example` to `.env`. For Vercel, add the same settings under **Project Settings → Environment Variables**. Keep all credentials server-only; never use `VITE_` prefixes for secrets.
 
 | Variable | Purpose |
 | --- | --- |
@@ -15,10 +15,15 @@ Copy `.env.example` to `.env`. These variables are read only by the Vite server 
 | `PAYLOR_WEBHOOK_SECRET` | HMAC-SHA256 secret for `X-Webhook-Signature` or `X-Paylor-Signature`. |
 | `FRONTEND_ORIGIN` | Browser origin allowed to call the payment routes, for example `http://localhost:5173`. |
 | `PAYLOR_MIN_AMOUNT` / `PAYLOR_MAX_AMOUNT` | Optional whole-shilling limits. Defaults are `1` and `150000`. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST credentials used by Vercel functions to share payment records across requests. |
 
-`npm run dev` and `npm run preview` serve the app and the payment routes on the same origin. The browser calls `/api/stk-push` and `/api/transactions/:txId` only.
+For Vercel deployment:
 
-The payment routes are Vite dev/preview middleware and are not included in the static output of `vite build`. Production hosting needs equivalent server routes and a persistent transaction store.
+1. Create an Upstash Redis database and add its REST URL and token as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+2. Add the Paylor API key, channel ID, and webhook secret in Vercel. Set `FRONTEND_ORIGIN` to the exact deployed origin (scheme and hostname only, no trailing slash or path), and set `PAYLOR_CALLBACK_URL` to `https://your-project.vercel.app/api/paylor/callback`. Configure that callback URL with Paylor.
+3. Redeploy after setting the environment variables. Set them for each Vercel environment (production, preview, or development) where payments should work.
+
+Vercel serves the payment endpoints as serverless functions: `/api/stk-push`, `/api/transactions/:txId`, `/api/webhook`, and `/api/paylor/callback`. Transactions are stored in Upstash Redis for 30 days. Local `npm run dev` and `npm run preview` use the Vite middleware and an in-memory store.
 
 In production, `PAYLOR_CALLBACK_URL` must be `https`. Payment responses send `Cache-Control: no-store`.
 

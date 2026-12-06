@@ -12,6 +12,7 @@ import {
   verifyWebhookSignature,
 } from '../src/server/paylor';
 import { createPaymentStore, type PaymentStore } from '../src/server/store';
+import { createRedisPaymentStore } from '../src/server/upstashStore';
 
 const API_KEY = 'test-paylor-key';
 const WEBHOOK_SECRET = 'test-webhook-secret';
@@ -60,6 +61,43 @@ function jsonResponse(body: unknown, status = 200) {
 function sign(raw: Buffer, secret = WEBHOOK_SECRET) {
   return createHmac('sha256', secret).update(raw).digest('hex');
 }
+
+describe('shared Redis payment store', () => {
+  it('persists transactions and resolves references across store instances', async () => {
+    const values = new Map<string, string>();
+    const redis = {
+      async get(key: string) {
+        return values.get(key) ?? null;
+      },
+      async set(key: string, value: string) {
+        values.set(key, value);
+      },
+    };
+    const firstStore = createRedisPaymentStore(redis);
+    await firstStore.save({
+      transactionId: 'tx-redis',
+      reference: 'ORDER-REDIS',
+      amount: 250,
+      phone: '254712345678',
+      status: 'PENDING',
+      mpesaReceipt: null,
+    });
+
+    const secondStore = createRedisPaymentStore(redis);
+    expect(await secondStore.getByReference('ORDER-REDIS')).toMatchObject({
+      transactionId: 'tx-redis',
+      status: 'PENDING',
+    });
+    expect(await secondStore.update('tx-redis', { status: 'COMPLETED', mpesaReceipt: 'ABC1234567' })).toMatchObject({
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    });
+    expect(await firstStore.getById('tx-redis')).toMatchObject({
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    });
+  });
+});
 
 describe('Kenyan phone normalization', () => {
   it.each([

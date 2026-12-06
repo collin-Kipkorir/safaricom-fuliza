@@ -105,7 +105,7 @@ async function reconcileTransaction(
   store: PaymentStore,
   fetchImpl: typeof fetch,
 ): Promise<ApiResponse> {
-  const known = store.getById(transactionId);
+  const known = await store.getById(transactionId);
   if (!known) return jsonResponse(404, { error: 'Unknown transaction.' });
 
   let response: Response;
@@ -151,7 +151,7 @@ async function reconcileTransaction(
   if (!status) return jsonResponse(502, { error: 'Payment provider returned an unrecognized status.' });
 
   const receipt = extractMpesaReceipt(payload);
-  const updated = store.update(transactionId, {
+  const updated = await store.update(transactionId, {
     status,
     mpesaReceipt: receipt ?? known.mpesaReceipt,
   });
@@ -200,7 +200,7 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   const validated = validateStkBody(parsed, input.config);
   if ('error' in validated) return jsonResponse(400, { error: validated.error }, cors);
 
-  const existing = input.store.getByReference(validated.reference);
+  const existing = await input.store.getByReference(validated.reference);
   if (existing) {
     if (existing.phone !== validated.phone || existing.amount !== validated.amount) {
       return jsonResponse(409, { error: 'Payment reference has already been used.' }, cors);
@@ -244,7 +244,7 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   }
 
   const status: NormalizedStatus = 'PENDING';
-  input.store.save({
+  await input.store.save({
     transactionId,
     reference: validated.reference,
     amount: validated.amount,
@@ -272,7 +272,7 @@ async function postWebhook(input: PaymentRequest): Promise<ApiResponse> {
 
   const transactionId = extractTransactionId(parsed);
   if (!transactionId) return jsonResponse(400, { error: 'Callback did not include a transaction id.' });
-  if (!input.store.getById(transactionId)) return jsonResponse(404, { error: 'Unknown transaction.' });
+  if (!await input.store.getById(transactionId)) return jsonResponse(404, { error: 'Unknown transaction.' });
 
   const verified = await reconcileTransaction(transactionId, input.config, input.store, input.fetchImpl ?? fetch);
   if (verified.status !== 200) return verified;

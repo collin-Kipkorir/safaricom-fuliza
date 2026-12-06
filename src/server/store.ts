@@ -9,7 +9,17 @@ export type PaymentRecord = {
   mpesaReceipt: string | null;
 };
 
-export type PaymentStore = ReturnType<typeof createPaymentStore>;
+type MaybePromise<T> = T | Promise<T>;
+
+export type PaymentStore = {
+  save(record: PaymentRecord): MaybePromise<void>;
+  getById(transactionId: string): MaybePromise<PaymentRecord | null>;
+  getByReference(reference: string): MaybePromise<PaymentRecord | null>;
+  update(
+    transactionId: string,
+    patch: Partial<Pick<PaymentRecord, 'status' | 'mpesaReceipt'>>,
+  ): MaybePromise<PaymentRecord | null>;
+};
 
 export function createPaymentStore() {
   const byId = new Map<string, PaymentRecord>();
