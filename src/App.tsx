@@ -18,6 +18,7 @@ interface VerificationSession {
 }
 
 const LIMIT_TIERS: LimitTier[] = [
+  { id: 'tier-2500', limit: 2500, fee: 100 },
   { id: 'tier-5k', limit: 5000, fee: 150 },
   { id: 'tier-10k', limit: 10000, fee: 250, badge: 'Popular' },
   { id: 'tier-25k', limit: 25000, fee: 350 },
@@ -25,7 +26,7 @@ const LIMIT_TIERS: LimitTier[] = [
   { id: 'tier-50k', limit: 50000, fee: 1200, badge: 'Max Boost' },
 ];
 
-const DEFAULT_TIER = LIMIT_TIERS[1];
+const DEFAULT_TIER = LIMIT_TIERS[2];
 
 function formatKes(amount: number) {
   return amount.toLocaleString('en-KE');
@@ -59,7 +60,7 @@ const SafaricomLogo = () => (
 );
 
 const Header: React.FC<{ step: ScreenStep; onBack: () => void }> = ({ step, onBack }) => (
-  <header className="flex items-center justify-between border-b-2 border-[#E2231A]/70 bg-gradient-to-r from-[#43B02A] to-[#2E8B57] px-4 py-3.5 text-white shadow-sm sm:px-6 lg:px-10 lg:py-5">
+  <header className="fixed inset-x-0 top-0 z-50 flex h-16 w-full items-center justify-between border-b-2 border-[#E2231A]/70 bg-gradient-to-r from-[#43B02A] to-[#2E8B57] px-4 text-white shadow-sm sm:px-6 lg:h-20 lg:px-10">
     <div className="flex min-w-0 items-center gap-2.5 lg:gap-4">
       {step === 'limits' && (
         <button type="button" onClick={onBack} aria-label="Back to details" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15">
@@ -174,7 +175,7 @@ const Verifying: React.FC<{ phone: string; id: string; onComplete: () => void }>
       window.setTimeout(() => { setActiveStep(3); setProgress(75); }, 1550),
       window.setTimeout(() => { setActiveStep(4); setProgress(95); }, 2300),
       window.setTimeout(() => setProgress(100), 2700),
-      window.setTimeout(onComplete, 3000),
+      window.setTimeout(onComplete, 6000),
     ];
     return () => timers.forEach(window.clearTimeout);
   }, [onComplete]);
@@ -215,9 +216,9 @@ const LimitSelection: React.FC<{
 }> = ({ phone, selectedTier, onSelect, onProceed }) => (
   <section className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3 pt-3 sm:px-7 sm:pb-8 sm:pt-5 lg:px-10 lg:py-8">
     <div className="min-h-0 flex-1 lg:flex lg:flex-col lg:justify-center">
-      <div className="mb-3 inline-flex items-center rounded-full border border-[#B8E4AE] bg-[#EDF8EB] px-3 py-1 text-xs font-bold text-[#2E8B57]">✓ Account Verified: {phone}</div>
-      <h2 className="mb-1 text-lg font-extrabold text-slate-900 sm:text-xl lg:text-2xl">Select Your Preferred Limit Boost</h2>
-      <p className="mb-3 text-xs text-slate-500 sm:mb-4 sm:text-sm">Each limit tier displays its corresponding processing fee in Kenyan Shillings (KSh).</p>
+      <div className="mb-3 inline-flex items-center rounded-full border border-[#B8E4AE] bg-[#EDF8EB] px-3 py-1 text-xs font-bold text-[#2E8B57]">Number: {phone}</div>
+      <h2 className="mb-1 text-lg font-extrabold text-slate-900 sm:text-xl lg:text-2xl">Select  a Limit</h2>
+      <p className="mb-3 text-xs text-slate-500 sm:mb-4 sm:text-sm">Compare limits and fees.</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
         {LIMIT_TIERS.map((tier, index) => {
           const isSelected = selectedTier.id === tier.id;
@@ -239,56 +240,44 @@ const LimitSelection: React.FC<{
       </div>
     </div>
     <div className="mt-2 shrink-0 border-t border-slate-100 bg-white pt-2 sm:mt-5 sm:pt-5 lg:mx-auto lg:w-full lg:max-w-4xl">
-      <button type="button" onClick={onProceed} className="w-full rounded-xl bg-[#43B02A] px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-[#359420] sm:text-base lg:py-4 lg:text-lg">Proceed to Pay Fee (KSh {formatKes(selectedTier.fee)})</button>
-      <p className="mt-2 text-center text-[11px] text-slate-400 sm:mt-2.5">M-Pesa STK Push demo simulation — not an official Safaricom service</p>
+      <button type="button" onClick={onProceed} className="w-full rounded-xl bg-[#43B02A] px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-[#359420] sm:text-base lg:py-4 lg:text-lg">Continue to Payment</button>
+      {/* <p className="mt-2 text-center text-[11px] text-slate-400 sm:mt-2.5">No payment is requested or processed.</p> */}
     </div>
   </section>
 );
 
-const StkModal: React.FC<{ open: boolean; phone: string; fee: number; onClose: () => void; onSuccess: () => void }> = ({ open, phone, fee, onClose, onSuccess }) => {
-  const [pin, setPin] = useState('');
-  const [pinError, setPinError] = useState<string | null>(null);
+const StkModal: React.FC<{ open: boolean; fee: number; onClose: () => void; onSuccess: () => void }> = ({ open, fee, onClose, onSuccess }) => {
   const [processing, setProcessing] = useState(false);
 
   useEffect(() => {
-    if (open) { setPin(''); setPinError(null); setProcessing(false); }
+    if (open) setProcessing(false);
   }, [open]);
 
   if (!open) return null;
 
   const send = () => {
-    if (!/^\d{4}$/.test(pin)) {
-      setPinError('Please enter a 4-digit demo PIN');
-      return;
-    }
-    setPinError(null);
     setProcessing(true);
     window.setTimeout(onSuccess, 1500);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[2px]">
-      <div className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[2px]" role="presentation">
+      <div role="dialog" aria-modal="true" aria-labelledby="stk-simulation-title" className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
         <div className="px-5 pb-4 pt-5 text-center">
-          <div className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">M-PESA</div>
-          <p className="mb-4 text-xs leading-relaxed text-slate-800 sm:text-sm">Do you want to pay <strong>KSh {formatKes(fee)}.00</strong> to <strong>PAYLOR</strong> for Fuliza &amp; M-Shwari Limit Boost? Enter M-PESA PIN:</p>
+          <div id="stk-simulation-title" className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">STK Push</div>
+          <p className="mb-4 text-xs leading-relaxed text-slate-800 sm:text-sm">Amount: <strong>KSh {formatKes(fee)}</strong></p>
+          <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">This demo will simulate a successful payment. No STK request is sent and no payment is processed.</p>
           {processing ? (
-            <div className="flex flex-col items-center justify-center py-3"><div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" /><p className="text-xs font-semibold text-[#2E8B57]">Processing Paylor M-Pesa payment...</p></div>
-          ) : (
-            <div>
-              <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => { setPinError(null); setPin(e.target.value.replace(/\D/g, '').slice(0, 4)); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }} placeholder="••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-center text-lg font-bold tracking-[0.5em] text-slate-900 focus:border-[#43B02A] focus:outline-none" />
-              {pinError ? <p className="mt-1.5 text-[11px] font-semibold text-red-600">{pinError}</p> : <p className="mt-1.5 text-[11px] text-slate-400">Enter any 4 digits to simulate</p>}
-            </div>
-          )}
+            <div className="flex flex-col items-center justify-center py-3"><div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" /><p className="text-xs font-semibold text-[#2E8B57]">Simulating successful payment...</p></div>
+          ) : null}
         </div>
         {!processing && (
           <div className="grid grid-cols-2 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50/70">
             <button type="button" onClick={onClose} className="py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Cancel</button>
-            <button type="button" onClick={send} className="py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Send</button>
+            <button type="button" onClick={send} className="py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Confirm</button>
           </div>
         )}
       </div>
-      <p className="mt-5 px-4 text-center text-xs font-medium text-white/90">Waiting for M-Pesa PIN confirmation on <span className="font-semibold">{phone}</span>...</p>
     </div>
   );
 };
@@ -297,18 +286,18 @@ const Confirmation: React.FC<{ session: VerificationSession; onDone: () => void 
   <section className="flex flex-1 flex-col justify-between px-4 pb-6 pt-7 sm:px-7 sm:pb-8">
     <div className="flex flex-col items-center text-center">
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#43B02A] text-2xl font-bold text-white shadow-md">✓</div>
-      <h2 className="mb-2 text-xl font-extrabold text-slate-900 sm:text-2xl">Request Submitted Successfully!</h2>
-      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">Please wait <strong className="text-slate-900">24 to 48 hours</strong> for your details to be updated. You will receive an SMS message upon successful update to access your new limit in your account.</p>
+      <h2 className="mb-2 text-xl font-extrabold text-slate-900 sm:text-2xl">STK simulation complete</h2>
+      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">This is a demo result only. No payment was made, no request was submitted, and no account limit was changed.</p>
       <div className="w-full max-w-md space-y-3 rounded-2xl border border-[#B8E4AE] bg-[#F4FBF3] p-4 text-left sm:p-5">
-        <SummaryRow label="Phone Number:" value={session.formattedPhone} />
-        <SummaryRow label="Requested Limit:" value={`KSh ${formatKes(session.selectedTier.limit)}`} />
+        <SummaryRow label="Sample number:" value={session.formattedPhone} />
+        <SummaryRow label="Example limit:" value={`KSh ${formatKes(session.selectedTier.limit)}`} />
         <div className="flex items-start justify-between border-b border-[#B8E4AE]/40 pb-2.5 text-xs sm:text-sm">
-          <span className="font-medium text-slate-500">Processing Fee Paid:</span>
-          <div className="text-right"><span className="block font-bold text-slate-900">KSh {formatKes(session.selectedTier.fee)}</span><span className="text-[11px] text-slate-500">(via Paylor M-Pesa)</span></div>
+          <span className="font-medium text-slate-500">Example fee:</span>
+          <div className="text-right"><span className="block font-bold text-slate-900">KSh {formatKes(session.selectedTier.fee)}</span><span className="text-[11px] text-slate-500">(not charged)</span></div>
         </div>
         <div className="flex items-center justify-between pt-0.5 text-xs sm:text-sm">
           <span className="font-medium text-slate-500">Status:</span>
-          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800">Processing (24–48 hrs)</span>
+          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Demo success</span>
         </div>
       </div>
     </div>
@@ -341,15 +330,15 @@ export default function App() {
   };
 
   return (
-    <div className={`flex flex-col items-center justify-center bg-slate-100 sm:px-4 ${step === 'limits' ? 'h-dvh overflow-hidden sm:py-0 lg:py-8' : 'min-h-screen sm:py-8'}`}>
-      <div className={`flex w-full max-w-md flex-col overflow-hidden bg-white shadow-xl md:max-w-xl lg:max-w-6xl ${step === 'limits' ? 'h-full min-h-0' : 'min-h-screen'} sm:rounded-3xl sm:border sm:border-slate-200/80 lg:min-h-[680px]`}>
+    <div className="min-h-screen w-full bg-white pt-16 lg:pt-20">
         <Header step={step} onBack={() => setStep('landing')} />
+      <div className="flex min-h-[calc(100dvh-4rem)] w-full flex-col overflow-hidden bg-white lg:min-h-[calc(100dvh-5rem)]">
         {step === 'landing' && <Landing phone={phone} id={id} setPhone={setPhone} setId={setId} onSubmit={(formattedPhone, nationalId) => { setSession((prev) => ({ ...prev, formattedPhone, nationalId })); setStep('verifying'); }} />}
         {step === 'verifying' && <Verifying phone={session.formattedPhone} id={session.nationalId} onComplete={() => setStep('limits')} />}
         {step === 'limits' && <LimitSelection phone={session.formattedPhone} selectedTier={session.selectedTier} onSelect={(tier) => setSession((prev) => ({ ...prev, selectedTier: tier }))} onProceed={() => setStkOpen(true)} />}
         {step === 'confirmation' && <Confirmation session={session} onDone={reset} />}
       </div>
-      <StkModal open={stkOpen} phone={session.formattedPhone} fee={session.selectedTier.fee} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
+      <StkModal open={stkOpen} fee={session.selectedTier.fee} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
     </div>
   );
 }
