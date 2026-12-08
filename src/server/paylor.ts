@@ -22,9 +22,9 @@ export type StkPayload = {
   phone: string;
   amount: number;
   reference: string;
-  channelId: string;
+  channelId?: string;
   description: string;
-  callbackUrl: string;
+  callbackUrl?: string;
 };
 
 export function paylorAuthHeaders(apiKey: string, idempotencyKey?: string): Record<string, string> {
@@ -42,9 +42,9 @@ export function buildStkPayload(input: StkPayload): StkPayload {
     phone: input.phone,
     amount: input.amount,
     reference: input.reference,
-    channelId: input.channelId,
+    ...(input.channelId ? { channelId: input.channelId } : {}),
     description: input.description,
-    callbackUrl: input.callbackUrl,
+    ...(input.callbackUrl ? { callbackUrl: input.callbackUrl } : {}),
   };
 }
 

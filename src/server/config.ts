@@ -5,8 +5,8 @@ export const DEFAULT_STK_PUSH_URL = 'https://api.paylorke.com/api/v1/merchants/p
 
 export type PaylorConfig = {
   apiKey: string;
-  channelId: string;
-  callbackUrl: string;
+  channelId?: string;
+  callbackUrl?: string;
   stkPushUrl: string;
   webhookSecret: string;
   frontendOrigin: string;
@@ -50,14 +50,14 @@ export function readPaylorConfig(env: NodeJS.ProcessEnv = process.env): { config
   const frontendOrigin = required('FRONTEND_ORIGIN', env);
   const missing = [
     !apiKey && 'PAYLOR_API_KEY',
-    !channelId && 'PAYLOR_CHANNEL_ID',
-    !callbackUrl && 'PAYLOR_CALLBACK_URL',
-    !webhookSecret && 'PAYLOR_WEBHOOK_SECRET',
     !frontendOrigin && 'FRONTEND_ORIGIN',
   ].filter((item): item is string => Boolean(item));
 
-  if (!apiKey || !channelId || !callbackUrl || !webhookSecret || !frontendOrigin) {
+  if (!apiKey || !frontendOrigin) {
     return { error: `Missing payment configuration: ${missing.join(', ')}` };
+  }
+  if (callbackUrl && !webhookSecret) {
+    return { error: 'PAYLOR_WEBHOOK_SECRET is required when PAYLOR_CALLBACK_URL is set.' };
   }
 
   const minAmount = Number(env.PAYLOR_MIN_AMOUNT ?? 1);
@@ -66,18 +66,22 @@ export function readPaylorConfig(env: NodeJS.ProcessEnv = process.env): { config
     return { error: 'Amount limits are not configured correctly.' };
   }
 
-  let parsedCallback: URL;
-  try {
-    parsedCallback = new URL(callbackUrl);
-  } catch {
-    return { error: 'PAYLOR_CALLBACK_URL is not a valid URL.' };
-  }
   const nodeEnv = env.NODE_ENV ?? 'development';
-  if (nodeEnv === 'production' && parsedCallback.protocol !== 'https:') {
-    return { error: 'PAYLOR_CALLBACK_URL must use HTTPS in production.' };
-  }
-  if (parsedCallback.protocol !== 'https:' && parsedCallback.protocol !== 'http:') {
-    return { error: 'PAYLOR_CALLBACK_URL must be an HTTP(S) URL.' };
+  let normalizedCallbackUrl: string | undefined;
+  if (callbackUrl) {
+    let parsedCallback: URL;
+    try {
+      parsedCallback = new URL(callbackUrl);
+    } catch {
+      return { error: 'PAYLOR_CALLBACK_URL is not a valid URL.' };
+    }
+    if (nodeEnv === 'production' && parsedCallback.protocol !== 'https:') {
+      return { error: 'PAYLOR_CALLBACK_URL must use HTTPS in production.' };
+    }
+    if (parsedCallback.protocol !== 'https:' && parsedCallback.protocol !== 'http:') {
+      return { error: 'PAYLOR_CALLBACK_URL must be an HTTP(S) URL.' };
+    }
+    normalizedCallbackUrl = parsedCallback.toString();
   }
 
   let parsedOrigin: URL;
@@ -90,10 +94,10 @@ export function readPaylorConfig(env: NodeJS.ProcessEnv = process.env): { config
   return {
     config: {
       apiKey,
-      channelId,
-      callbackUrl: parsedCallback.toString(),
+      ...(channelId ? { channelId } : {}),
+      ...(normalizedCallbackUrl ? { callbackUrl: normalizedCallbackUrl } : {}),
       stkPushUrl: (env.PAYLOR_STK_PUSH_URL?.trim() || DEFAULT_STK_PUSH_URL).replace(/\/$/, ''),
-      webhookSecret,
+      webhookSecret: webhookSecret ?? '',
       frontendOrigin: parsedOrigin.origin,
       minAmount,
       maxAmount,

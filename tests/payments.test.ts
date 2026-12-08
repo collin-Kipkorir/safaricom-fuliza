@@ -178,6 +178,24 @@ describe('STK request construction', () => {
     });
   });
 
+  it('omits the optional channel and callback when they are not configured', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-default', status: 'SENT' }));
+    const response = await request({
+      pathname: '/api/stk-push',
+      body: { phone: '254712345678', amount: 250, reference: 'ORDER-DEFAULT' },
+      config: config({ channelId: undefined, callbackUrl: undefined, webhookSecret: '' }),
+      fetchImpl,
+    });
+
+    expect(response?.status).toBe(200);
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+      phone: '254712345678',
+      amount: 250,
+      reference: 'ORDER-DEFAULT',
+      description: 'Limit Booster processing fee',
+    });
+  });
+
   it('returns a provider error when Paylor rejects initiation', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ message: 'Channel is inactive' }, 422));
     const response = await request({
@@ -444,6 +462,39 @@ describe('checkout polling', () => {
 });
 
 describe('configuration guards', () => {
+  it('allows the default channel and no callback configuration', () => {
+    const result = readPaylorConfig({
+      NODE_ENV: 'test',
+      PAYLOR_API_KEY: API_KEY,
+      FRONTEND_ORIGIN: 'http://localhost:5173',
+    });
+
+    expect(result).toMatchObject({
+      config: {
+        apiKey: API_KEY,
+        frontendOrigin: 'http://localhost:5173',
+        webhookSecret: '',
+      },
+    });
+    if ('config' in result) {
+      expect(result.config.channelId).toBeUndefined();
+      expect(result.config.callbackUrl).toBeUndefined();
+    }
+  });
+
+  it('requires a webhook secret only when a callback URL is configured', () => {
+    const result = readPaylorConfig({
+      NODE_ENV: 'test',
+      PAYLOR_API_KEY: API_KEY,
+      PAYLOR_CALLBACK_URL: 'https://merchant.example/api/paylor/callback',
+      FRONTEND_ORIGIN: 'http://localhost:5173',
+    });
+
+    expect(result).toEqual({
+      error: 'PAYLOR_WEBHOOK_SECRET is required when PAYLOR_CALLBACK_URL is set.',
+    });
+  });
+
   it('requires an https callback in production and does not echo secrets', () => {
     const result = readPaylorConfig({
       NODE_ENV: 'production',
