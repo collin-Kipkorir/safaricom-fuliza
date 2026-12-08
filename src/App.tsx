@@ -249,22 +249,66 @@ const LimitSelection: React.FC<{
 
 type CheckoutPhase = 'confirm' | 'submitting' | PaymentView;
 
+const PENDING_PAYMENT_KEY = 'limit-booster.pending-payment';
+
+type PendingPayment = {
+  transactionId: string;
+  statusToken: string;
+};
+
+function readPendingPayment(): PendingPayment | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_PAYMENT_KEY);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>;
+      if (typeof record.transactionId === 'string' && typeof record.statusToken === 'string') {
+        return { transactionId: record.transactionId, statusToken: record.statusToken };
+      }
+    }
+    window.sessionStorage.removeItem(PENDING_PAYMENT_KEY);
+  } catch (error) {
+    console.error('Could not read the pending payment from this browser session.', error);
+  }
+  return null;
+}
+
+function savePendingPayment(payment: PendingPayment): void {
+  try {
+    window.sessionStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify(payment));
+  } catch (error) {
+    console.error('Could not save the pending payment to this browser session.', error);
+  }
+}
+
+function clearPendingPayment(): void {
+  try {
+    window.sessionStorage.removeItem(PENDING_PAYMENT_KEY);
+  } catch (error) {
+    console.error('Could not clear the pending payment from this browser session.', error);
+  }
+}
+
 const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: () => void; onSuccess: () => void }> = ({ open, fee, phone, onClose, onSuccess }) => {
   const [phase, setPhase] = useState<CheckoutPhase>('confirm');
   const [txId, setTxId] = useState<string | null>(null);
+  const [statusToken, setStatusToken] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setPhase('confirm');
-    setTxId(null);
+    const pending = readPendingPayment();
+    setPhase(pending ? 'awaiting' : 'confirm');
+    setTxId(pending?.transactionId ?? null);
+    setStatusToken(pending?.statusToken ?? null);
     setReceipt(null);
     setDetail(null);
   }, [open]);
 
   useEffect(() => {
-    if (!open || phase !== 'awaiting' || !txId) return;
+    if (!open || phase !== 'awaiting' || !txId || !statusToken) return;
     let stopped = false;
     let inFlight = false;
     let attempts = 0;
@@ -282,6 +326,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
         const response = await fetch(`/api/transactions/${encodeURIComponent(txId)}`, {
           cache: 'no-store',
           signal: controller.signal,
+          headers: { Authorization: `Bearer ${statusToken}` },
         });
         const data = await response.json().catch(() => null) as {
           status?: string;
@@ -302,6 +347,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
           data?.retryable === true ||
           (data?.retryable === undefined && (response.status >= 500 || response.status === 429));
         if (!retryable) {
+          clearPendingPayment();
           setPhase('network-error');
           return;
         }
@@ -314,7 +360,10 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
         if (next === 'failed' && data?.status === 'INSUFFICIENT_FUNDS') {
           setDetail('The M-Pesa balance was not enough to complete this payment.');
         }
-        if (next !== 'awaiting') setPhase(next);
+        if (next !== 'awaiting') {
+          if (next === 'success' || next === 'failed' || next === 'cancelled') clearPendingPayment();
+          setPhase(next);
+        }
       } catch {
         if (!stopped) {
           setDetail('Unable to reach the payment status endpoint.');
@@ -333,7 +382,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [open, phase, txId]);
+  }, [open, phase, txId, statusToken]);
 
   if (!open) return null;
 
@@ -354,12 +403,24 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
         cache: 'no-store',
         body: JSON.stringify({ phone: msisdn, amount: fee, reference }),
       });
-      const data = await response.json().catch(() => null) as { transactionId?: string; error?: string } | null;
-      if (!response.ok || typeof data?.transactionId !== 'string' || !data.transactionId) {
+      const data = await response.json().catch(() => null) as {
+        transactionId?: string;
+        statusToken?: string;
+        error?: string;
+      } | null;
+      if (
+        !response.ok ||
+        typeof data?.transactionId !== 'string' ||
+        !data.transactionId ||
+        typeof data.statusToken !== 'string' ||
+        !data.statusToken
+      ) {
         setDetail(typeof data?.error === 'string' ? data.error : 'M-Pesa could not start this payment.');
         setPhase('failed');
         return;
       }
+      setStatusToken(data.statusToken);
+      savePendingPayment({ transactionId: data.transactionId, statusToken: data.statusToken });
       setTxId(data.transactionId);
       setPhase('awaiting');
     } catch {

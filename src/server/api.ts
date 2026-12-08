@@ -1,6 +1,7 @@
 import type { PaylorConfig } from './config';
 import {
   buildStkPayload,
+  createPaymentStatusToken,
   extractMpesaReceipt,
   extractStatus,
   extractTransactionId,
@@ -8,6 +9,7 @@ import {
   resolveProviderTransactionId,
   signatureHeader,
   transactionQueryUrl,
+  verifyPaymentStatusToken,
   verifyWebhookSignature,
   type NormalizedStatus,
 } from './paylor';
@@ -30,7 +32,7 @@ type PaymentRequest = {
   headers: Record<string, string | undefined>;
   rawBody: Buffer;
   config: PaylorConfig;
-  store: PaymentStore;
+  store?: PaymentStore;
   fetchImpl?: typeof fetch;
 };
 
@@ -52,7 +54,7 @@ function corsHeaders(config: PaylorConfig, origin: string | undefined): Record<s
   return {
     'Access-Control-Allow-Origin': config.frontendOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -118,11 +120,11 @@ async function readProviderJson(response: Response): Promise<unknown> {
 async function reconcileTransaction(
   transactionId: string,
   config: PaylorConfig,
-  store: PaymentStore,
+  store: PaymentStore | undefined,
   fetchImpl: typeof fetch,
 ): Promise<ApiResponse> {
-  const known = await store.getById(transactionId);
-  if (!known) return jsonResponse(404, { error: 'Unknown transaction.' });
+  const known = store ? await store.getById(transactionId) : null;
+  if (store && !known) return jsonResponse(404, { error: 'Unknown transaction.' });
 
   let response: Response;
   try {
@@ -160,11 +162,11 @@ async function reconcileTransaction(
       ? (providerRecord.data as Record<string, unknown>)
       : null;
   const providerReference = providerRecord?.reference ?? nested?.reference;
-  if (typeof providerReference === 'string' && providerReference !== known.reference) {
+  if (known && typeof providerReference === 'string' && providerReference !== known.reference) {
     return jsonResponse(502, { error: 'Payment provider reference did not match this transaction.' });
   }
   const providerAmount = providerRecord?.amount ?? nested?.amount;
-  if (typeof providerAmount === 'number' && providerAmount !== known.amount) {
+  if (known && typeof providerAmount === 'number' && providerAmount !== known.amount) {
     return jsonResponse(502, { error: 'Payment provider amount did not match this transaction.' });
   }
 
@@ -172,15 +174,17 @@ async function reconcileTransaction(
   if (!status) return jsonResponse(502, { error: 'Payment provider returned an unrecognized status.' });
 
   const receipt = extractMpesaReceipt(payload);
-  const updated = await store.update(transactionId, {
-    status,
-    mpesaReceipt: receipt ?? known.mpesaReceipt,
-  });
+  const updated = known && store
+    ? await store.update(transactionId, {
+        status,
+        mpesaReceipt: receipt ?? known.mpesaReceipt,
+      })
+    : null;
 
   return jsonResponse(200, {
     transactionId,
     status: updated?.status ?? status,
-    mpesaReceipt: updated?.mpesaReceipt ?? null,
+    mpesaReceipt: updated?.mpesaReceipt ?? receipt ?? known?.mpesaReceipt ?? null,
   });
 }
 
@@ -198,10 +202,20 @@ export async function handlePaymentRequest(input: PaymentRequest): Promise<ApiRe
     if (!cors) return jsonResponse(403, { error: 'Origin is not allowed.' });
     if (method === 'OPTIONS') return jsonResponse(204, {}, cors);
     if (method === 'POST' && isStk) return postStk(input, cors);
-    if (method === 'GET' && transactionMatch) return reconcileTransaction(transactionMatch[1], input.config, input.store, input.fetchImpl ?? fetch).then((result) => ({
-      ...result,
-      headers: { ...result.headers, ...cors },
-    }));
+    if (method === 'GET' && transactionMatch) {
+      const transactionId = transactionMatch[1];
+      if (!input.store && !verifyPaymentStatusToken(
+        transactionId,
+        input.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1],
+        input.config.apiKey,
+      )) {
+        return jsonResponse(401, { error: 'Payment status token is missing or expired.' }, cors);
+      }
+      return reconcileTransaction(transactionId, input.config, input.store, input.fetchImpl ?? fetch).then((result) => ({
+        ...result,
+        headers: { ...result.headers, ...cors },
+      }));
+    }
     return jsonResponse(405, { error: 'Method not allowed.' }, cors);
   }
 
@@ -221,12 +235,16 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   const validated = validateStkBody(parsed, input.config);
   if ('error' in validated) return jsonResponse(400, { error: validated.error }, cors);
 
-  const existing = await input.store.getByReference(validated.reference);
+  const existing = input.store ? await input.store.getByReference(validated.reference) : null;
   if (existing) {
     if (existing.phone !== validated.phone || existing.amount !== validated.amount) {
       return jsonResponse(409, { error: 'Payment reference has already been used.' }, cors);
     }
-    return jsonResponse(200, { transactionId: existing.transactionId, status: existing.status }, cors);
+    return jsonResponse(200, {
+      transactionId: existing.transactionId,
+      status: existing.status,
+      statusToken: createPaymentStatusToken(existing.transactionId, input.config.apiKey),
+    }, cors);
   }
 
   const payload = buildStkPayload({
@@ -265,7 +283,7 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   }
 
   const status: NormalizedStatus = 'PENDING';
-  await input.store.save({
+  await input.store?.save({
     transactionId,
     reference: validated.reference,
     amount: validated.amount,
@@ -274,7 +292,11 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
     mpesaReceipt: null,
   });
 
-  return jsonResponse(200, { transactionId, status }, cors);
+  return jsonResponse(200, {
+    transactionId,
+    status,
+    statusToken: createPaymentStatusToken(transactionId, input.config.apiKey),
+  }, cors);
 }
 
 async function postWebhook(input: PaymentRequest): Promise<ApiResponse> {
@@ -293,7 +315,7 @@ async function postWebhook(input: PaymentRequest): Promise<ApiResponse> {
 
   const transactionId = extractTransactionId(parsed);
   if (!transactionId) return jsonResponse(400, { error: 'Callback did not include a transaction id.' });
-  if (!await input.store.getById(transactionId)) return jsonResponse(404, { error: 'Unknown transaction.' });
+  if (input.store && !await input.store.getById(transactionId)) return jsonResponse(404, { error: 'Unknown transaction.' });
 
   const verified = await reconcileTransaction(transactionId, input.config, input.store, input.fetchImpl ?? fetch);
   if (verified.status !== 200) return verified;

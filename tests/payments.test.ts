@@ -6,13 +6,14 @@ import { handlePaymentRequest } from '../src/server/api';
 import { readPaylorConfig, type PaylorConfig } from '../src/server/config';
 import {
   buildStkPayload,
+  createPaymentStatusToken,
   extractTransactionId,
   normalizePaylorStatus,
   paylorAuthHeaders,
+  verifyPaymentStatusToken,
   verifyWebhookSignature,
 } from '../src/server/paylor';
 import { createPaymentStore, type PaymentStore } from '../src/server/store';
-import { createRedisPaymentStore } from '../src/server/upstashStore';
 
 const API_KEY = 'test-paylor-key';
 const WEBHOOK_SECRET = 'test-webhook-secret';
@@ -41,6 +42,7 @@ function request(options: {
   config?: PaylorConfig;
   store?: PaymentStore;
   fetchImpl?: typeof fetch;
+  withoutStore?: boolean;
 }) {
   const rawBody = options.rawBody ?? (options.body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(options.body)));
   return handlePaymentRequest({
@@ -49,7 +51,7 @@ function request(options: {
     headers: { origin: 'http://localhost:5173', ...options.headers },
     rawBody,
     config: options.config ?? config(),
-    store: options.store ?? createPaymentStore(),
+    store: options.store ?? (options.withoutStore ? undefined : createPaymentStore()),
     fetchImpl: options.fetchImpl,
   });
 }
@@ -61,43 +63,6 @@ function jsonResponse(body: unknown, status = 200) {
 function sign(raw: Buffer, secret = WEBHOOK_SECRET) {
   return createHmac('sha256', secret).update(raw).digest('hex');
 }
-
-describe('shared Redis payment store', () => {
-  it('persists transactions and resolves references across store instances', async () => {
-    const values = new Map<string, string>();
-    const redis = {
-      async get(key: string) {
-        return values.get(key) ?? null;
-      },
-      async set(key: string, value: string) {
-        values.set(key, value);
-      },
-    };
-    const firstStore = createRedisPaymentStore(redis);
-    await firstStore.save({
-      transactionId: 'tx-redis',
-      reference: 'ORDER-REDIS',
-      amount: 250,
-      phone: '254712345678',
-      status: 'PENDING',
-      mpesaReceipt: null,
-    });
-
-    const secondStore = createRedisPaymentStore(redis);
-    expect(await secondStore.getByReference('ORDER-REDIS')).toMatchObject({
-      transactionId: 'tx-redis',
-      status: 'PENDING',
-    });
-    expect(await secondStore.update('tx-redis', { status: 'COMPLETED', mpesaReceipt: 'ABC1234567' })).toMatchObject({
-      status: 'COMPLETED',
-      mpesaReceipt: 'ABC1234567',
-    });
-    expect(await firstStore.getById('tx-redis')).toMatchObject({
-      status: 'COMPLETED',
-      mpesaReceipt: 'ABC1234567',
-    });
-  });
-});
 
 describe('Kenyan phone normalization', () => {
   it.each([
@@ -150,7 +115,8 @@ describe('STK request construction', () => {
     });
 
     expect(response?.status).toBe(200);
-    expect(response?.body).toEqual({ transactionId: 'tx-100', status: 'PENDING' });
+    expect(response?.body).toMatchObject({ transactionId: 'tx-100', status: 'PENDING' });
+    expect(typeof response?.body.statusToken).toBe('string');
     expect(response?.headers['Cache-Control']).toBe('no-store');
     expect(JSON.stringify(response?.body)).not.toContain(API_KEY);
 
@@ -243,6 +209,55 @@ describe('transaction id extraction and status mapping', () => {
     expect(normalizePaylorStatus('EXPIRED')).toBe('EXPIRED');
     expect(normalizePaylorStatus('INSUFFICIENT_FUNDS')).toBe('INSUFFICIENT_FUNDS');
     expect(normalizePaylorStatus('MYSTERY')).toBeNull();
+  });
+});
+
+describe('stateless payment confirmation', () => {
+  it('creates a short-lived status token bound to its transaction id', () => {
+    const token = createPaymentStatusToken('tx-stateless', API_KEY, 1_700_000_000_000);
+    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_001_000)).toBe(true);
+    expect(verifyPaymentStatusToken('tx-other', token, API_KEY, 1_700_000_001_000)).toBe(false);
+    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_601_000_000)).toBe(false);
+  });
+
+  it('lets a client confirm without server-side storage, but requires the status token', async () => {
+    const createFetch = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-stateless', status: 'SENT' }));
+    const created = await request({
+      pathname: '/api/stk-push',
+      body: { phone: '254712345678', amount: 100, reference: 'ORDER-STATELESS' },
+      fetchImpl: createFetch,
+      withoutStore: true,
+    });
+    const statusToken = created?.body.statusToken;
+    expect(typeof statusToken).toBe('string');
+
+    const noTokenFetch = vi.fn<typeof fetch>();
+    const unauthorized = await request({
+      method: 'GET',
+      pathname: '/api/transactions/tx-stateless',
+      fetchImpl: noTokenFetch,
+      withoutStore: true,
+    });
+    expect(unauthorized?.status).toBe(401);
+    expect(noTokenFetch).not.toHaveBeenCalled();
+
+    const statusFetch = vi.fn<typeof fetch>(async () => jsonResponse({
+      id: 'tx-stateless',
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    }));
+    const confirmed = await request({
+      method: 'GET',
+      pathname: '/api/transactions/tx-stateless',
+      headers: { authorization: `Bearer ${String(statusToken)}` },
+      fetchImpl: statusFetch,
+      withoutStore: true,
+    });
+    expect(confirmed?.body).toMatchObject({
+      transactionId: 'tx-stateless',
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    });
   });
 });
 

@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { handlePaymentRequest } from './api';
 import { readPaylorConfig } from './config';
-import { createUpstashPaymentStore } from './upstashStore';
 
 const MAX_BODY_BYTES = 16_384;
 
@@ -44,15 +43,6 @@ export function createVercelPaymentHandler() {
       return;
     }
 
-    let store;
-    try {
-      store = createUpstashPaymentStore();
-    } catch (error) {
-      console.error('Payment storage setup failed', error instanceof Error ? error.name : 'Error');
-      sendJson(res, 500, { error: 'Payment storage is not configured.' });
-      return;
-    }
-
     let rawBody: Buffer;
     try {
       rawBody = await readRawBody(req);
@@ -74,7 +64,6 @@ export function createVercelPaymentHandler() {
         headers: headerMap(req),
         rawBody,
         config: loaded.config,
-        store,
       });
 
       if (!result) {

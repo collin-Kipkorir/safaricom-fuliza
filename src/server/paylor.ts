@@ -12,6 +12,7 @@ export const NORMALIZED_STATUSES = [
 ] as const;
 
 export const DEFAULT_TRANSACTION_QUERY_URL = 'https://api.paylorke.com/api/v1/merchants/payments/transactions';
+const STATUS_TOKEN_TTL_SECONDS = 10 * 60;
 
 export type NormalizedStatus = (typeof NORMALIZED_STATUSES)[number];
 
@@ -35,6 +36,33 @@ export function paylorAuthHeaders(apiKey: string, idempotencyKey?: string): Reco
   };
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   return headers;
+}
+
+export function createPaymentStatusToken(transactionId: string, apiKey: string, now = Date.now()): string {
+  const expiresAt = Math.floor(now / 1000) + STATUS_TOKEN_TTL_SECONDS;
+  const signature = createHmac('sha256', apiKey)
+    .update(`${transactionId}.${expiresAt}`)
+    .digest('hex');
+  return `${expiresAt}.${signature}`;
+}
+
+export function verifyPaymentStatusToken(
+  transactionId: string,
+  token: string | undefined,
+  apiKey: string,
+  now = Date.now(),
+): boolean {
+  const match = token?.match(/^(\d{10})\.([a-f0-9]{64})$/i);
+  if (!match) return false;
+  const expiresAt = Number(match[1]);
+  const nowSeconds = Math.floor(now / 1000);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowSeconds) return false;
+
+  const expected = createHmac('sha256', apiKey)
+    .update(`${transactionId}.${expiresAt}`)
+    .digest();
+  const provided = Buffer.from(match[2], 'hex');
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
 export function buildStkPayload(input: StkPayload): StkPayload {
