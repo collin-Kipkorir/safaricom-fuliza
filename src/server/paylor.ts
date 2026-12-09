@@ -101,15 +101,17 @@ export function extractTransactionId(payload: unknown): string | null {
   const transaction = asRecord(root.transaction);
   const candidates = [
     root.transactionId,
-    root.id,
-    data?.id,
-    root.checkoutRequestId,
-    root.paymentId,
-    transaction?.id,
     transaction?.transactionId,
     data?.transactionId,
+    root.checkoutRequestId,
+    transaction?.checkoutRequestId,
     data?.checkoutRequestId,
+    root.paymentId,
+    transaction?.paymentId,
     data?.paymentId,
+    transaction?.id,
+    data?.id,
+    root.id,
   ];
   for (const candidate of candidates) {
     const id = usableId(candidate);

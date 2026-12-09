@@ -194,6 +194,7 @@ describe('transaction id extraction and status mapping', () => {
     expect(extractTransactionId({ checkoutRequestId: 'tx-d' })).toBe('tx-d');
     expect(extractTransactionId({ paymentId: 'tx-e' })).toBe('tx-e');
     expect(extractTransactionId({ transaction: { id: 'tx-f' } })).toBe('tx-f');
+    expect(extractTransactionId({ id: 'object-1', data: { transactionId: 'tx-g' } })).toBe('tx-g');
     expect(extractTransactionId({ status: 'COMPLETED' })).toBeNull();
   });
 
@@ -308,6 +309,25 @@ describe('status verification', () => {
     }));
     const response = await request({ method: 'GET', pathname: '/api/transactions/tx-1', store, fetchImpl });
     expect(response?.body.status).toBe('COMPLETED');
+  });
+
+  it('prefers the explicit transaction id over an unrelated response object id', async () => {
+    const store = await seed();
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
+      id: 'response-object-1',
+      data: {
+        transactionId: 'tx-1',
+        status: 'AUTHORIZED',
+        mpesaReceipt: 'ABC1234567',
+      },
+    }));
+    const response = await request({ method: 'GET', pathname: '/api/transactions/tx-1', store, fetchImpl });
+    expect(response?.status).toBe(200);
+    expect(response?.body).toMatchObject({
+      transactionId: 'tx-1',
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    });
   });
 
   it('rejects a provider transaction id that does not match the requested payment', async () => {
