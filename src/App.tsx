@@ -342,6 +342,12 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
             ? ` Paylor HTTP ${data.providerStatus}${typeof data.providerMessage === 'string' ? `: ${data.providerMessage}` : '.'}`
             : '';
           setDetail(`${typeof data?.error === 'string' ? data.error : `Status check failed (HTTP ${response.status}).`}${providerDetails}`);
+        } else if (typeof data?.status !== 'string') {
+          setDetail('The payment status response did not include a transaction status.');
+        } else if (!['PENDING', 'COMPLETED', 'FAILED', 'CANCELLED', 'USER_CANCELLED', 'TIMEOUT', 'EXPIRED', 'INSUFFICIENT_FUNDS'].includes(data.status)) {
+          setDetail(`The payment provider returned an unrecognized status: ${data.status.slice(0, 60)}.`);
+        } else {
+          setDetail(null);
         }
         const retryable = response.ok ||
           data?.retryable === true ||
@@ -360,6 +366,9 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
           setDetail('The M-Pesa balance was not enough to complete this payment.');
         }
         if (next !== 'awaiting') {
+          if (next === 'timeout' && data?.status === 'PENDING') {
+            setDetail('No final payment status was received within the polling limit. Retry the status check to continue.');
+          }
           if (next === 'success' || next === 'failed' || next === 'cancelled') clearPendingPayment();
           setPhase(next);
         }
@@ -431,7 +440,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
     success: receipt ? `M-Pesa confirmed this payment. Receipt ${receipt}.` : 'M-Pesa confirmed this payment.',
     failed: detail ?? 'M-Pesa did not complete this payment.',
     cancelled: 'The M-Pesa prompt was cancelled.',
-    timeout: 'The M-Pesa prompt timed out before it was approved.',
+    timeout: detail ?? 'The M-Pesa prompt timed out before it was approved.',
     'network-error': detail
       ? `${detail} This payment has not been marked successful.`
       : 'The payment status could not be checked. This payment has not been marked successful.',
@@ -447,7 +456,12 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
           {(phase === 'submitting' || phase === 'awaiting') && (
             <div className="flex flex-col items-center justify-center py-3">
               <div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
-              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'Awaiting M-Pesa approval' : 'Sending M-Pesa prompt...'}</p>
+              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'Checking payment status' : 'Sending M-Pesa prompt...'}</p>
+              {phase === 'awaiting' && (
+                <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600">
+                  {detail ?? 'Waiting for Paylor to confirm the transaction.'}
+                </p>
+              )}
             </div>
           )}
           {phase !== 'confirm' && phase !== 'submitting' && phase !== 'awaiting' && (
