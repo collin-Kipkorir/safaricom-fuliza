@@ -454,6 +454,9 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
           {phase !== 'confirm' && phase !== 'submitting' && phase !== 'awaiting' && phase !== 'success' && (
             <p role="status" className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">{statusCopy[phase]}</p>
           )}
+          {(phase === 'timeout' || phase === 'network-error') && txId && (
+            <p className="mt-3 text-xs leading-relaxed text-amber-700">A new prompt may result in another charge if you already approved the previous one.</p>
+          )}
         </div>
         {phase === 'confirm' && (
           <div className="grid grid-cols-2 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50/70">
@@ -466,10 +469,10 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
             {(phase === 'timeout' || phase === 'network-error') && txId && (
               <button
                 type="button"
-                onClick={() => { setDetail(null); setPhase('awaiting'); }}
+                onClick={() => { void send(); }}
                 className="w-full border-b border-slate-200 py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]"
               >
-                Retry payment status check
+                Send a new STK prompt
               </button>
             )}
             <button type="button" onClick={onClose} className="w-full py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Close</button>
