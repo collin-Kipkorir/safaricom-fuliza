@@ -252,6 +252,7 @@ describe('stateless payment confirmation', () => {
     const token = createPaymentStatusToken('tx-stateless', API_KEY, 1_700_000_000_000);
     expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_001_000)).toBe(true);
     expect(verifyPaymentStatusToken('tx-other', token, API_KEY, 1_700_000_001_000)).toBe(false);
+    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_000_000 + 24 * 60 * 60 * 1000 + 6 * 24 * 60 * 60 * 1000)).toBe(true);
     expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_702_000_000_000)).toBe(false);
   });
 
@@ -295,8 +296,8 @@ describe('stateless payment confirmation', () => {
     });
   });
 
-  it('continues accepting an existing API-key-signed status token during secret rotation', async () => {
-    const oldToken = createPaymentStatusToken('tx-legacy-token', API_KEY);
+  it('renews an expired legacy token within its grace period', async () => {
+    const oldToken = createPaymentStatusToken('tx-legacy-token', API_KEY, Date.now() - 25 * 60 * 60 * 1000);
     const statusFetch = vi.fn<typeof fetch>(async () => jsonResponse({ id: 'tx-legacy-token', status: 'COMPLETED' }));
     const response = await request({
       method: 'GET',
@@ -308,6 +309,8 @@ describe('stateless payment confirmation', () => {
     });
     expect(response?.status).toBe(200);
     expect(response?.body.status).toBe('COMPLETED');
+    expect(typeof response?.body.statusToken).toBe('string');
+    expect(verifyPaymentStatusToken('tx-legacy-token', String(response?.body.statusToken), 'new-webhook-secret')).toBe(true);
   });
 });
 

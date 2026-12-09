@@ -13,6 +13,7 @@ export const NORMALIZED_STATUSES = [
 
 export const DEFAULT_TRANSACTION_QUERY_URL = 'https://api.paylorke.com/api/v1/merchants/payments/transactions';
 const STATUS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+const STATUS_TOKEN_RENEWAL_GRACE_SECONDS = 7 * 24 * 60 * 60;
 
 export type NormalizedStatus = (typeof NORMALIZED_STATUSES)[number];
 
@@ -56,7 +57,7 @@ export function verifyPaymentStatusToken(
   if (!match) return false;
   const expiresAt = Number(match[1]);
   const nowSeconds = Math.floor(now / 1000);
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowSeconds) return false;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt + STATUS_TOKEN_RENEWAL_GRACE_SECONDS <= nowSeconds) return false;
 
   const expected = createHmac('sha256', signingSecret)
     .update(`${transactionId}.${expiresAt}`)

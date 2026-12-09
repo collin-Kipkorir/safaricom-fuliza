@@ -185,6 +185,7 @@ async function reconcileTransaction(
     transactionId,
     status: updated?.status ?? status,
     mpesaReceipt: updated?.mpesaReceipt ?? receipt ?? known?.mpesaReceipt ?? null,
+    ...(!store ? { statusToken: createPaymentStatusToken(transactionId, statusTokenSecret(config)) } : {}),
   });
 }
 

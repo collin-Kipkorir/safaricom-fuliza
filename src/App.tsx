@@ -333,6 +333,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
         });
         const data = await response.json().catch(() => null) as {
           status?: string;
+          statusToken?: string;
           mpesaReceipt?: string | null;
           error?: string;
           providerStatus?: number;
@@ -365,6 +366,9 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
           attempt: attempts,
         });
         if (typeof data?.mpesaReceipt === 'string') setReceipt(data.mpesaReceipt);
+        if (typeof data?.statusToken === 'string' && data.statusToken) {
+          savePendingPayment({ transactionId: txId, statusToken: data.statusToken });
+        }
         if (next === 'failed' && data?.status === 'INSUFFICIENT_FUNDS') {
           setDetail('The M-Pesa balance was not enough to complete this payment.');
         }
