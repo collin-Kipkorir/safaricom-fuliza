@@ -326,7 +326,10 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
         const response = await fetch(`/api/transactions/${encodeURIComponent(txId)}`, {
           cache: 'no-store',
           signal: controller.signal,
-          headers: { Authorization: `Bearer ${statusToken}` },
+          headers: {
+            Authorization: `Bearer ${statusToken}`,
+            'X-Payment-Status-Token': statusToken,
+          },
         });
         const data = await response.json().catch(() => null) as {
           status?: string;

@@ -54,7 +54,7 @@ function corsHeaders(config: PaylorConfig, origin: string | undefined): Record<s
   return {
     'Access-Control-Allow-Origin': config.frontendOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Payment-Status-Token',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -188,6 +188,16 @@ async function reconcileTransaction(
   });
 }
 
+function statusTokenSecret(config: PaylorConfig): string {
+  return config.webhookSecret || config.apiKey;
+}
+
+function isValidStatusToken(transactionId: string, token: string | undefined, config: PaylorConfig): boolean {
+  if (!token) return false;
+  const secrets = new Set([statusTokenSecret(config), config.apiKey]);
+  return Array.from(secrets).some((secret) => verifyPaymentStatusToken(transactionId, token, secret));
+}
+
 export async function handlePaymentRequest(input: PaymentRequest): Promise<ApiResponse | null> {
   const method = input.method.toUpperCase();
   const pathname = input.pathname;
@@ -204,11 +214,9 @@ export async function handlePaymentRequest(input: PaymentRequest): Promise<ApiRe
     if (method === 'POST' && isStk) return postStk(input, cors);
     if (method === 'GET' && transactionMatch) {
       const transactionId = transactionMatch[1];
-      if (!input.store && !verifyPaymentStatusToken(
-        transactionId,
-        input.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1],
-        input.config.apiKey,
-      )) {
+      const statusToken = input.headers['x-payment-status-token']?.trim() ||
+        input.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+      if (!input.store && !isValidStatusToken(transactionId, statusToken, input.config)) {
         return jsonResponse(401, { error: 'Payment status token is missing or expired.' }, cors);
       }
       return reconcileTransaction(transactionId, input.config, input.store, input.fetchImpl ?? fetch).then((result) => ({
@@ -243,7 +251,7 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
     return jsonResponse(200, {
       transactionId: existing.transactionId,
       status: existing.status,
-      statusToken: createPaymentStatusToken(existing.transactionId, input.config.apiKey),
+      statusToken: createPaymentStatusToken(existing.transactionId, statusTokenSecret(input.config)),
     }, cors);
   }
 
@@ -295,7 +303,7 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   return jsonResponse(200, {
     transactionId,
     status,
-    statusToken: createPaymentStatusToken(transactionId, input.config.apiKey),
+    statusToken: createPaymentStatusToken(transactionId, statusTokenSecret(input.config)),
   }, cors);
 }
 

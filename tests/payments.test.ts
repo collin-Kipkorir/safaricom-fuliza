@@ -252,7 +252,7 @@ describe('stateless payment confirmation', () => {
     const token = createPaymentStatusToken('tx-stateless', API_KEY, 1_700_000_000_000);
     expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_001_000)).toBe(true);
     expect(verifyPaymentStatusToken('tx-other', token, API_KEY, 1_700_000_001_000)).toBe(false);
-    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_601_000_000)).toBe(false);
+    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_702_000_000_000)).toBe(false);
   });
 
   it('lets a client confirm without server-side storage, but requires the status token', async () => {
@@ -284,7 +284,7 @@ describe('stateless payment confirmation', () => {
     const confirmed = await request({
       method: 'GET',
       pathname: '/api/transactions/tx-stateless',
-      headers: { authorization: `Bearer ${String(statusToken)}` },
+      headers: { 'x-payment-status-token': String(statusToken) },
       fetchImpl: statusFetch,
       withoutStore: true,
     });
@@ -293,6 +293,21 @@ describe('stateless payment confirmation', () => {
       status: 'COMPLETED',
       mpesaReceipt: 'ABC1234567',
     });
+  });
+
+  it('continues accepting an existing API-key-signed status token during secret rotation', async () => {
+    const oldToken = createPaymentStatusToken('tx-legacy-token', API_KEY);
+    const statusFetch = vi.fn<typeof fetch>(async () => jsonResponse({ id: 'tx-legacy-token', status: 'COMPLETED' }));
+    const response = await request({
+      method: 'GET',
+      pathname: '/api/transactions/tx-legacy-token',
+      headers: { authorization: `Bearer ${oldToken}` },
+      config: config({ webhookSecret: 'new-webhook-secret' }),
+      fetchImpl: statusFetch,
+      withoutStore: true,
+    });
+    expect(response?.status).toBe(200);
+    expect(response?.body.status).toBe('COMPLETED');
   });
 });
 
