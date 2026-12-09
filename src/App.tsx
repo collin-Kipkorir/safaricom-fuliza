@@ -347,7 +347,6 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
           data?.retryable === true ||
           (data?.retryable === undefined && (response.status >= 500 || response.status === 429));
         if (!retryable) {
-          clearPendingPayment();
           setPhase('network-error');
           return;
         }
@@ -468,6 +467,15 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
         )}
         {(phase === 'failed' || phase === 'cancelled' || phase === 'timeout' || phase === 'network-error') && (
           <div className="border-t border-slate-200 bg-slate-50/70">
+            {(phase === 'timeout' || phase === 'network-error') && txId && statusToken && (
+              <button
+                type="button"
+                onClick={() => { setDetail(null); setPhase('awaiting'); }}
+                className="w-full border-b border-slate-200 py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]"
+              >
+                Retry payment status check
+              </button>
+            )}
             <button type="button" onClick={onClose} className="w-full py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Close</button>
           </div>
         )}
