@@ -144,6 +144,40 @@ describe('STK request construction', () => {
     });
   });
 
+  it('reuses the existing transaction for a pending reference', async () => {
+    const store = createPaymentStore();
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-reused', status: 'SENT' }));
+    const body = { phone: '254712345678', amount: 250, reference: 'ORDER-REUSE' };
+    const first = await request({ pathname: '/api/stk-push', body, store, fetchImpl });
+    const second = await request({ pathname: '/api/stk-push', body, store, fetchImpl });
+
+    expect(first?.status).toBe(200);
+    expect(second?.status).toBe(200);
+    expect(second?.body.transactionId).toBe('tx-reused');
+    expect(typeof second?.body.statusToken).toBe('string');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects reusing a payment reference for different payment details', async () => {
+    const store = createPaymentStore();
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-reused', status: 'SENT' }));
+    await request({
+      pathname: '/api/stk-push',
+      body: { phone: '254712345678', amount: 250, reference: 'ORDER-REUSE' },
+      store,
+      fetchImpl,
+    });
+    const response = await request({
+      pathname: '/api/stk-push',
+      body: { phone: '254712345678', amount: 350, reference: 'ORDER-REUSE' },
+      store,
+      fetchImpl,
+    });
+
+    expect(response?.status).toBe(409);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('omits the optional channel and callback when they are not configured', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-default', status: 'SENT' }));
     const response = await request({
@@ -472,10 +506,10 @@ describe('webhook signatures and completion', () => {
 
 describe('checkout polling', () => {
   it('creates a unique reference and waits for a confirmed status', () => {
-    const first = createPaymentReference(1_700_000_000_000);
-    const second = createPaymentReference(1_700_000_000_000);
+    const first = createPaymentReference(25_000, 1_700_000_000_000);
+    const second = createPaymentReference(25_000, 1_700_000_000_000);
     expect(first).not.toBe(second);
-    expect(first.startsWith('LB')).toBe(true);
+    expect(first.startsWith(`LB${(25_000).toString(36)}-`)).toBe(true);
   });
 
   it('shows success only after completion, and keeps cancelled or timed-out payments unsuccessful', () => {

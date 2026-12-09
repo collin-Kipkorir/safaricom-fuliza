@@ -3,11 +3,11 @@ export const PAYMENT_POLL_ATTEMPTS = 40;
 
 export type PaymentView = 'awaiting' | 'success' | 'failed' | 'cancelled' | 'timeout' | 'network-error';
 
-export function createPaymentReference(now = Date.now()): string {
+export function createPaymentReference(selectedLimit: number, now = Date.now()): string {
   const bytes = new Uint8Array(8);
   globalThis.crypto.getRandomValues(bytes);
   const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `LB${now.toString(36)}${suffix}`;
+  return `LB${selectedLimit.toString(36)}-${now.toString(36)}${suffix}`;
 }
 
 export function viewForPaylorStatus(status: string): PaymentView | null {

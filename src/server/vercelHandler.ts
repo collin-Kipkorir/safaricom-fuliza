@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { handlePaymentRequest } from './api.js';
 import { readPaylorConfig } from './config.js';
+import { createPaymentStore } from './store.js';
 
 const MAX_BODY_BYTES = 16_384;
+const stkPushStore = createPaymentStore();
 
 class BodyTooLargeError extends Error {}
 
@@ -58,12 +60,14 @@ export function createVercelPaymentHandler() {
 
     try {
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const isStkPush = req.method?.toUpperCase() === 'POST' && requestUrl.pathname === '/api/stk-push';
       const result = await handlePaymentRequest({
         method: req.method ?? 'GET',
         pathname: requestUrl.pathname,
         headers: headerMap(req),
         rawBody,
         config: loaded.config,
+        ...(isStkPush ? { store: stkPushStore } : {}),
       });
 
       if (!result) {

@@ -290,7 +290,7 @@ function clearPendingPayment(): void {
   }
 }
 
-const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: () => void; onSuccess: () => void }> = ({ open, fee, phone, onClose, onSuccess }) => {
+const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: string; onClose: () => void; onSuccess: () => void }> = ({ open, fee, limit, phone, onClose, onSuccess }) => {
   const [phase, setPhase] = useState<CheckoutPhase>('confirm');
   const [txId, setTxId] = useState<string | null>(null);
   const [statusToken, setStatusToken] = useState<string | null>(null);
@@ -401,7 +401,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; phone: string; onClose: (
       setPhase('failed');
       return;
     }
-    const reference = createPaymentReference();
+    const reference = createPaymentReference(limit);
     setPhase('submitting');
     setDetail(null);
     try {
@@ -554,7 +554,7 @@ export default function App() {
         {step === 'limits' && <LimitSelection phone={session.formattedPhone} selectedTier={session.selectedTier} onSelect={(tier) => setSession((prev) => ({ ...prev, selectedTier: tier }))} onProceed={() => setStkOpen(true)} />}
         {step === 'confirmation' && <Confirmation session={session} onDone={reset} />}
       </div>
-      <StkModal open={stkOpen} fee={session.selectedTier.fee} phone={session.formattedPhone} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
+      <StkModal open={stkOpen} fee={session.selectedTier.fee} limit={session.selectedTier.limit} phone={session.formattedPhone} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
     </div>
   );
 }
