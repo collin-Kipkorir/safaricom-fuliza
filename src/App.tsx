@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeMpesaPhone } from './lib/mpesaPhone';
 import { PAYMENT_POLL_ATTEMPTS, PAYMENT_POLL_INTERVAL_MS, createPaymentReference, reducePaymentPoll, type PaymentView } from './lib/paymentFlow';
 
@@ -287,7 +287,6 @@ function clearPendingPayment(): void {
 const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: string; onClose: () => void; onSuccess: () => void }> = ({ open, fee, limit, phone, onClose, onSuccess }) => {
   const [phase, setPhase] = useState<CheckoutPhase>('confirm');
   const [txId, setTxId] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -295,9 +294,14 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
     const pending = readPendingPayment();
     setPhase(pending ? 'awaiting' : 'confirm');
     setTxId(pending);
-    setReceipt(null);
     setDetail(null);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || phase !== 'success') return;
+    const timer = window.setTimeout(onSuccess, 3000);
+    return () => window.clearTimeout(timer);
+  }, [open, phase, onSuccess]);
 
   useEffect(() => {
     if (!open || phase !== 'awaiting' || !txId) return;
@@ -322,7 +326,6 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
         });
         const data = await response.json().catch(() => null) as {
           status?: string;
-          mpesaReceipt?: string | null;
           error?: string;
           providerStatus?: number;
           providerMessage?: string;
@@ -353,7 +356,6 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
           status: typeof data?.status === 'string' ? data.status : undefined,
           attempt: attempts,
         });
-        if (typeof data?.mpesaReceipt === 'string') setReceipt(data.mpesaReceipt);
         if (next === 'failed' && data?.status === 'INSUFFICIENT_FUNDS') {
           setDetail('The M-Pesa balance was not enough to complete this payment.');
         }
@@ -421,7 +423,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
   };
 
   const statusCopy: Record<Exclude<CheckoutPhase, 'confirm' | 'submitting' | 'awaiting'>, string> = {
-    success: receipt ? `M-Pesa confirmed this payment. Receipt ${receipt}.` : 'M-Pesa confirmed this payment.',
+    success: 'M-Pesa confirmed this payment.',
     failed: detail ?? 'M-Pesa did not complete this payment.',
     cancelled: 'The M-Pesa prompt was cancelled.',
     timeout: detail ?? 'The M-Pesa prompt timed out before it was approved.',
@@ -435,20 +437,21 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
       <div role="dialog" aria-modal="true" aria-labelledby="stk-push-title" className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
         <div className="px-5 pb-4 pt-5 text-center">
           <div id="stk-push-title" className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">STK Push</div>
-          <p className="mb-4 text-xs leading-relaxed text-slate-800 sm:text-sm">Amount: <strong>KSh {formatKes(fee)}</strong></p>
           {phase === 'confirm' && <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">Confirm to receive an M-Pesa prompt on {phone}. Enter your M-Pesa PIN on your phone to approve it.</p>}
           {(phase === 'submitting' || phase === 'awaiting') && (
             <div className="flex flex-col items-center justify-center py-3">
               <div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
-              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'Checking payment status' : 'Sending M-Pesa prompt...'}</p>
-              {phase === 'awaiting' && (
-                <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600">
-                  {detail ?? 'Waiting for Paylor to confirm the transaction.'}
-                </p>
-              )}
+              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'STK prompt initiated' : 'Sending M-Pesa prompt...'}</p>
+              {phase === 'awaiting' && <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600">Enter your M-Pesa PIN on your phone to confirm payment. Keep this window open while we verify it.</p>}
             </div>
           )}
-          {phase !== 'confirm' && phase !== 'submitting' && phase !== 'awaiting' && (
+          {phase === 'success' && (
+            <div className="flex flex-col items-center justify-center py-3">
+              <div className="mb-3 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
+              <p role="status" className="text-xs font-semibold text-[#2E8B57]">Payment confirmed. Opening your confirmation...</p>
+            </div>
+          )}
+          {phase !== 'confirm' && phase !== 'submitting' && phase !== 'awaiting' && phase !== 'success' && (
             <p role="status" className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">{statusCopy[phase]}</p>
           )}
         </div>
@@ -456,11 +459,6 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
           <div className="grid grid-cols-2 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50/70">
             <button type="button" onClick={onClose} className="py-3 text-sm font-semibold text-blue-600 hover:bg-slate-100">Cancel</button>
             <button type="button" onClick={() => { void send(); }} className="py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Confirm</button>
-          </div>
-        )}
-        {phase === 'success' && (
-          <div className="border-t border-slate-200 bg-slate-50/70">
-            <button type="button" onClick={onSuccess} className="w-full py-3 text-sm font-bold text-[#2E8B57] hover:bg-[#EDF8EB]">Continue</button>
           </div>
         )}
         {(phase === 'failed' || phase === 'cancelled' || phase === 'timeout' || phase === 'network-error') && (
@@ -520,6 +518,10 @@ export default function App() {
   const [id, setId] = useState('');
   const [session, setSession] = useState<VerificationSession>({ formattedPhone: '', nationalId: '', selectedTier: DEFAULT_TIER });
   const [stkOpen, setStkOpen] = useState(false);
+  const handlePaymentSuccess = useCallback(() => {
+    setStkOpen(false);
+    setStep('confirmation');
+  }, []);
 
   const reset = () => {
     setStkOpen(false);
@@ -538,7 +540,7 @@ export default function App() {
         {step === 'limits' && <LimitSelection phone={session.formattedPhone} selectedTier={session.selectedTier} onSelect={(tier) => setSession((prev) => ({ ...prev, selectedTier: tier }))} onProceed={() => setStkOpen(true)} />}
         {step === 'confirmation' && <Confirmation session={session} onDone={reset} />}
       </div>
-      <StkModal open={stkOpen} fee={session.selectedTier.fee} limit={session.selectedTier.limit} phone={session.formattedPhone} onClose={() => setStkOpen(false)} onSuccess={() => { setStkOpen(false); setStep('confirmation'); }} />
+      <StkModal open={stkOpen} fee={session.selectedTier.fee} limit={session.selectedTier.limit} phone={session.formattedPhone} onClose={() => setStkOpen(false)} onSuccess={handlePaymentSuccess} />
     </div>
   );
 }
