@@ -1,7 +1,7 @@
 import type { Connect, Plugin } from 'vite';
-import { handlePaymentRequest } from './api';
-import { applyEnvFile, readPaylorConfig } from './config';
-import { createPaymentStore, type PaymentStore } from './store';
+import { handlePaymentRequest } from './api.js';
+import { applyEnvFile, readPaylorConfig } from './config.js';
+import { createPaymentStore, type PaymentStore } from './store.js';
 
 const MAX_BODY_BYTES = 16_384;
 

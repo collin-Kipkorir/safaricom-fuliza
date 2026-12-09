@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handlePaymentRequest } from './api';
-import { readPaylorConfig } from './config';
+import { handlePaymentRequest } from './api.js';
+import { readPaylorConfig } from './config.js';
 
 const MAX_BODY_BYTES = 16_384;
 

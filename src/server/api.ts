@@ -1,4 +1,4 @@
-import type { PaylorConfig } from './config';
+import type { PaylorConfig } from './config.js';
 import {
   buildStkPayload,
   createPaymentStatusToken,
@@ -12,8 +12,8 @@ import {
   verifyPaymentStatusToken,
   verifyWebhookSignature,
   type NormalizedStatus,
-} from './paylor';
-import type { PaymentStore } from './store';
+} from './paylor.js';
+import type { PaymentStore } from './store.js';
 
 const PHONE_PATTERN = /^254\d{9}$/;
 const REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;

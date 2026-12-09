@@ -1,4 +1,4 @@
-import type { NormalizedStatus } from './paylor';
+import type { NormalizedStatus } from './paylor.js';
 
 export type PaymentRecord = {
   transactionId: string;
