@@ -1,15 +1,12 @@
 import type { PaylorConfig } from './config.js';
 import {
   buildStkPayload,
-  createPaymentStatusToken,
   extractMpesaReceipt,
   extractStatus,
   extractTransactionId,
   paylorAuthHeaders,
-  resolveProviderTransactionId,
   signatureHeader,
   transactionQueryUrl,
-  verifyPaymentStatusToken,
   verifyWebhookSignature,
   type NormalizedStatus,
 } from './paylor.js';
@@ -54,7 +51,7 @@ function corsHeaders(config: PaylorConfig, origin: string | undefined): Record<s
   return {
     'Access-Control-Allow-Origin': config.frontendOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Payment-Status-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -150,11 +147,6 @@ async function reconcileTransaction(
     });
   }
 
-  const resolvedId = resolveProviderTransactionId(payload, transactionId);
-  if (!resolvedId) {
-    return jsonResponse(502, { error: 'Payment provider returned a different transaction id.' });
-  }
-
   const providerRecord = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
   const nested = providerRecord?.transaction && typeof providerRecord.transaction === 'object'
     ? (providerRecord.transaction as Record<string, unknown>)
@@ -185,18 +177,7 @@ async function reconcileTransaction(
     transactionId,
     status: updated?.status ?? status,
     mpesaReceipt: updated?.mpesaReceipt ?? receipt ?? known?.mpesaReceipt ?? null,
-    ...(!store ? { statusToken: createPaymentStatusToken(transactionId, statusTokenSecret(config)) } : {}),
   });
-}
-
-function statusTokenSecret(config: PaylorConfig): string {
-  return config.webhookSecret || config.apiKey;
-}
-
-function isValidStatusToken(transactionId: string, token: string | undefined, config: PaylorConfig): boolean {
-  if (!token) return false;
-  const secrets = new Set([statusTokenSecret(config), config.apiKey]);
-  return Array.from(secrets).some((secret) => verifyPaymentStatusToken(transactionId, token, secret));
 }
 
 export async function handlePaymentRequest(input: PaymentRequest): Promise<ApiResponse | null> {
@@ -215,11 +196,6 @@ export async function handlePaymentRequest(input: PaymentRequest): Promise<ApiRe
     if (method === 'POST' && isStk) return postStk(input, cors);
     if (method === 'GET' && transactionMatch) {
       const transactionId = transactionMatch[1];
-      const statusToken = input.headers['x-payment-status-token']?.trim() ||
-        input.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
-      if (!input.store && !isValidStatusToken(transactionId, statusToken, input.config)) {
-        return jsonResponse(401, { error: 'Payment status token is missing or expired.' }, cors);
-      }
       return reconcileTransaction(transactionId, input.config, input.store, input.fetchImpl ?? fetch).then((result) => ({
         ...result,
         headers: { ...result.headers, ...cors },
@@ -252,7 +228,6 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
     return jsonResponse(200, {
       transactionId: existing.transactionId,
       status: existing.status,
-      statusToken: createPaymentStatusToken(existing.transactionId, statusTokenSecret(input.config)),
     }, cors);
   }
 
@@ -304,7 +279,6 @@ async function postStk(input: PaymentRequest, cors: Record<string, string>): Pro
   return jsonResponse(200, {
     transactionId,
     status,
-    statusToken: createPaymentStatusToken(transactionId, statusTokenSecret(input.config)),
   }, cors);
 }
 

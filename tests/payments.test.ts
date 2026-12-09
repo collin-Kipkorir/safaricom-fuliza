@@ -6,11 +6,10 @@ import { handlePaymentRequest } from '../src/server/api';
 import { readPaylorConfig, type PaylorConfig } from '../src/server/config';
 import {
   buildStkPayload,
-  createPaymentStatusToken,
+  extractStatus,
   extractTransactionId,
   normalizePaylorStatus,
   paylorAuthHeaders,
-  verifyPaymentStatusToken,
   verifyWebhookSignature,
 } from '../src/server/paylor';
 import { createPaymentStore, type PaymentStore } from '../src/server/store';
@@ -116,7 +115,7 @@ describe('STK request construction', () => {
 
     expect(response?.status).toBe(200);
     expect(response?.body).toMatchObject({ transactionId: 'tx-100', status: 'PENDING' });
-    expect(typeof response?.body.statusToken).toBe('string');
+    expect(response?.body).not.toHaveProperty('statusToken');
     expect(response?.headers['Cache-Control']).toBe('no-store');
     expect(JSON.stringify(response?.body)).not.toContain(API_KEY);
 
@@ -154,7 +153,6 @@ describe('STK request construction', () => {
     expect(first?.status).toBe(200);
     expect(second?.status).toBe(200);
     expect(second?.body.transactionId).toBe('tx-reused');
-    expect(typeof second?.body.statusToken).toBe('string');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -222,13 +220,14 @@ describe('STK request construction', () => {
 
 describe('transaction id extraction and status mapping', () => {
   it('reads the transaction id from the documented provider fields', () => {
-    expect(extractTransactionId({ transactionId: 'tx-a', id: 'other' })).toBe('tx-a');
+    expect(extractTransactionId({ transactionId: 'tx-a', id: 'other' })).toBe('other');
     expect(extractTransactionId({ id: 'tx-b' })).toBe('tx-b');
     expect(extractTransactionId({ data: { id: 'tx-c' } })).toBe('tx-c');
     expect(extractTransactionId({ checkoutRequestId: 'tx-d' })).toBe('tx-d');
     expect(extractTransactionId({ paymentId: 'tx-e' })).toBe('tx-e');
     expect(extractTransactionId({ transaction: { id: 'tx-f' } })).toBe('tx-f');
-    expect(extractTransactionId({ id: 'object-1', data: { transactionId: 'tx-g' } })).toBe('tx-g');
+    expect(extractTransactionId({ id: 'object-1', data: { transactionId: 'tx-g' } })).toBe('object-1');
+    expect(extractTransactionId({ id: 'paylor-id', transactionId: 'ws_CO_123456' })).toBe('paylor-id');
     expect(extractTransactionId({ status: 'COMPLETED' })).toBeNull();
   });
 
@@ -245,72 +244,14 @@ describe('transaction id extraction and status mapping', () => {
     expect(normalizePaylorStatus('INSUFFICIENT_FUNDS')).toBe('INSUFFICIENT_FUNDS');
     expect(normalizePaylorStatus('MYSTERY')).toBeNull();
   });
-});
 
-describe('stateless payment confirmation', () => {
-  it('creates a short-lived status token bound to its transaction id', () => {
-    const token = createPaymentStatusToken('tx-stateless', API_KEY, 1_700_000_000_000);
-    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_001_000)).toBe(true);
-    expect(verifyPaymentStatusToken('tx-other', token, API_KEY, 1_700_000_001_000)).toBe(false);
-    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_700_000_000_000 + 24 * 60 * 60 * 1000 + 6 * 24 * 60 * 60 * 1000)).toBe(true);
-    expect(verifyPaymentStatusToken('tx-stateless', token, API_KEY, 1_702_000_000_000)).toBe(false);
-  });
-
-  it('lets a client confirm without server-side storage, but requires the status token', async () => {
-    const createFetch = vi.fn<typeof fetch>(async () => jsonResponse({ transactionId: 'tx-stateless', status: 'SENT' }));
-    const created = await request({
-      pathname: '/api/stk-push',
-      body: { phone: '254712345678', amount: 100, reference: 'ORDER-STATELESS' },
-      fetchImpl: createFetch,
-      withoutStore: true,
-    });
-    const statusToken = created?.body.statusToken;
-    expect(typeof statusToken).toBe('string');
-
-    const noTokenFetch = vi.fn<typeof fetch>();
-    const unauthorized = await request({
-      method: 'GET',
-      pathname: '/api/transactions/tx-stateless',
-      fetchImpl: noTokenFetch,
-      withoutStore: true,
-    });
-    expect(unauthorized?.status).toBe(401);
-    expect(noTokenFetch).not.toHaveBeenCalled();
-
-    const statusFetch = vi.fn<typeof fetch>(async () => jsonResponse({
-      id: 'tx-stateless',
-      status: 'COMPLETED',
-      mpesaReceipt: 'ABC1234567',
-    }));
-    const confirmed = await request({
-      method: 'GET',
-      pathname: '/api/transactions/tx-stateless',
-      headers: { 'x-payment-status-token': String(statusToken) },
-      fetchImpl: statusFetch,
-      withoutStore: true,
-    });
-    expect(confirmed?.body).toMatchObject({
-      transactionId: 'tx-stateless',
-      status: 'COMPLETED',
-      mpesaReceipt: 'ABC1234567',
-    });
-  });
-
-  it('renews an expired legacy token within its grace period', async () => {
-    const oldToken = createPaymentStatusToken('tx-legacy-token', API_KEY, Date.now() - 25 * 60 * 60 * 1000);
-    const statusFetch = vi.fn<typeof fetch>(async () => jsonResponse({ id: 'tx-legacy-token', status: 'COMPLETED' }));
-    const response = await request({
-      method: 'GET',
-      pathname: '/api/transactions/tx-legacy-token',
-      headers: { authorization: `Bearer ${oldToken}` },
-      config: config({ webhookSecret: 'new-webhook-secret' }),
-      fetchImpl: statusFetch,
-      withoutStore: true,
-    });
-    expect(response?.status).toBe(200);
-    expect(response?.body.status).toBe('COMPLETED');
-    expect(typeof response?.body.statusToken).toBe('string');
-    expect(verifyPaymentStatusToken('tx-legacy-token', String(response?.body.statusToken), 'new-webhook-secret')).toBe(true);
+  it('prefers a nested completed status over an outer pending status and recognizes a successful result code', () => {
+    expect(extractStatus({
+      status: 'PENDING',
+      data: { transaction: { status: 'SUCCESSFUL' } },
+    })).toBe('COMPLETED');
+    expect(extractStatus({ status: 'PENDING', resultCode: 0 })).toBe('COMPLETED');
+    expect(extractStatus({ status: 'FAILED', metadata: { callbackResultCode: 1032 } })).toBe('USER_CANCELLED');
   });
 });
 
@@ -351,6 +292,25 @@ describe('status verification', () => {
     expect(store.getById('tx-1')).toMatchObject({ status: 'COMPLETED', mpesaReceipt: 'RFL8S2K9P0' });
   });
 
+  it('queries Paylor by transaction ID without requiring a browser status token', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
+      id: 'tx-stateless',
+      status: 'COMPLETED',
+      mpesaReceipt: 'ABC1234567',
+    }));
+    const response = await request({
+      method: 'GET',
+      pathname: '/api/transactions/tx-stateless',
+      fetchImpl,
+      withoutStore: true,
+    });
+
+    expect(response?.status).toBe(200);
+    expect(response?.body).toMatchObject({ transactionId: 'tx-stateless', status: 'COMPLETED' });
+    expect(response?.body).not.toHaveProperty('statusToken');
+    expect((fetchImpl.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBe(`Bearer ${API_KEY}`);
+  });
+
   it('accepts a status body that omits an id because the queried transaction is already known', async () => {
     const store = await seed();
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
@@ -363,7 +323,7 @@ describe('status verification', () => {
     expect(response?.body.status).toBe('COMPLETED');
   });
 
-  it('prefers the explicit transaction id over an unrelated response object id', async () => {
+  it('accepts Paylor status for the requested ID when its response has a different object ID', async () => {
     const store = await seed();
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
       id: 'response-object-1',
@@ -382,14 +342,13 @@ describe('status verification', () => {
     });
   });
 
-  it('rejects a provider transaction id that does not match the requested payment', async () => {
+  it('trusts the status fetched from Paylor for the requested transaction ID', async () => {
     const store = await seed();
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ id: 'tx-other', status: 'COMPLETED', reference: 'ORDER-1', amount: 100 }));
     const response = await request({ method: 'GET', pathname: '/api/transactions/tx-1', store, fetchImpl });
-    expect(response?.status).toBe(502);
-    expect(response?.body.error).toBe('Payment provider returned a different transaction id.');
-    expect(store.getById('tx-1')?.status).toBe('PENDING');
-    expect(store.getById('tx-1')?.mpesaReceipt).toBeNull();
+    expect(response?.status).toBe(200);
+    expect(response?.body.status).toBe('COMPLETED');
+    expect(store.getById('tx-1')?.status).toBe('COMPLETED');
   });
 
   it('surfaces a sanitized provider rejection and marks permanent errors non-retryable', async () => {
@@ -479,7 +438,7 @@ describe('webhook signatures and completion', () => {
     const pending = await request({
       pathname: '/api/paylor/callback',
       rawBody: pendingBody,
-      headers: { origin: undefined, 'x-webhook-signature': `sha256=${sign(pendingBody)}` },
+      headers: { origin: undefined, 'x-paylor-webhook-signature': `sha256=${sign(pendingBody)}` },
       store,
       fetchImpl: pendingFetch,
     });
@@ -506,6 +465,32 @@ describe('webhook signatures and completion', () => {
     expect(completed?.body).toMatchObject({ received: true, transactionId: 'tx-350', status: 'COMPLETED', mpesaReceipt: 'RFL8S2K9P0' });
     expect(store.getById('tx-350')).toMatchObject({ status: 'COMPLETED', mpesaReceipt: 'RFL8S2K9P0' });
     expect(String(completeFetch.mock.calls[0][0])).toContain('/transactions/tx-350');
+  });
+
+  it('re-queries Paylor for a signed callback without relying on process memory', async () => {
+    const raw = Buffer.from(JSON.stringify({ transactionId: 'tx-serverless', status: 'COMPLETED' }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({
+      id: 'tx-serverless',
+      status: 'COMPLETED',
+      mpesaReceipt: 'RFL8S2K9P0',
+    }));
+    const response = await request({
+      pathname: '/api/paylor/callback',
+      rawBody: raw,
+      headers: { origin: undefined, 'x-signature': sign(raw) },
+      fetchImpl,
+      withoutStore: true,
+    });
+
+    expect(response?.status).toBe(200);
+    expect(response?.body).toMatchObject({
+      received: true,
+      transactionId: 'tx-serverless',
+      status: 'COMPLETED',
+      mpesaReceipt: 'RFL8S2K9P0',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect((fetchImpl.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBe(`Bearer ${API_KEY}`);
   });
 
   it('does not acknowledge a callback for a payment the app has not created', async () => {
