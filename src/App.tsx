@@ -56,16 +56,14 @@ function isValidKenyanId(raw: string) {
 }
 
 const SafaricomLogo = () => (
-  <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 shadow-sm">
-    <img className="h-10 w-auto sm:h-11" src={safaricomLogo} alt="Safaricom" />
-  </span>
+  <img className="h-8 w-auto sm:h-10" src={safaricomLogo} alt="Safaricom" />
 );
 
 const Header: React.FC<{ step: ScreenStep; onBack: () => void }> = ({ step, onBack }) => (
-  <header className="fixed inset-x-0 top-0 z-50 flex h-16 w-full items-center justify-between border-b-2 border-[#E2231A]/70 bg-gradient-to-r from-[#43B02A] to-[#2E8B57] px-4 text-white shadow-sm sm:px-6 lg:h-20 lg:px-10">
+  <header className="fixed inset-x-0 top-0 z-50 flex h-16 w-full items-center justify-between border-b-2 border-[#E2231A]/70 bg-white px-4 text-[#2E8B57] shadow-sm sm:px-6 lg:h-20 lg:px-10">
     <div className="flex min-w-0 items-center gap-2.5 lg:gap-4">
       {step === 'limits' && (
-        <button type="button" onClick={onBack} aria-label="Back to details" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15">
+        <button type="button" onClick={onBack} aria-label="Back to details" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[#43B02A]/10">
           <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M15 19l-7-7 7-7" /></svg>
         </button>
       )}
@@ -73,11 +71,11 @@ const Header: React.FC<{ step: ScreenStep; onBack: () => void }> = ({ step, onBa
         <SafaricomLogo />
         <div className="flex min-w-0 flex-col leading-none">
           <span className="truncate text-sm font-bold tracking-tight sm:text-base lg:text-lg">Limit Booster</span>
-          <span className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-wider text-[#EDF8EB] sm:text-[11px]">Fuliza • M-Shwari</span>
+          <span className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-wider text-[#2E8B57] sm:text-[11px]">Fuliza • M-Shwari</span>
         </div>
       </div>
     </div>
-    <span className="shrink-0 rounded-lg border border-white/25 bg-white/15 px-2.5 py-1 text-[10px] font-bold tracking-wide sm:text-xs">KE</span>
+    <span className="shrink-0 rounded-lg border border-[#43B02A]/30 bg-[#EDF8EB] px-2.5 py-1 text-[10px] font-bold tracking-wide sm:text-xs">KE</span>
   </header>
 );
 
