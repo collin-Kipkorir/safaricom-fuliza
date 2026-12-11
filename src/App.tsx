@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeMpesaPhone } from './lib/mpesaPhone';
 import { PAYMENT_POLL_ATTEMPTS, PAYMENT_POLL_INTERVAL_MS, createPaymentReference, reducePaymentPoll, type PaymentView } from './lib/paymentFlow';
 
-const safaricomLogo = new URL('./assets/green-connect-mark.svg', import.meta.url).href;
+const safaricomLogo = new URL('./assets/green-connect-mark.png', import.meta.url).href;
 
 type ScreenStep = 'landing' | 'verifying' | 'limits' | 'confirmation';
 
@@ -20,7 +20,7 @@ interface VerificationSession {
 }
 
 const LIMIT_TIERS: LimitTier[] = [
-  { id: 'tier-2500', limit: 2500, fee: 1 },
+  { id: 'tier-2500', limit: 2500, fee: 100 },
   { id: 'tier-5k', limit: 5000, fee: 150 },
   { id: 'tier-10k', limit: 10000, fee: 250, badge: 'Popular' },
   { id: 'tier-25k', limit: 25000, fee: 350 },
@@ -57,7 +57,7 @@ function isValidKenyanId(raw: string) {
 
 const SafaricomLogo = () => (
   <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 shadow-sm">
-    <img className="h-4 w-auto sm:h-5" src={safaricomLogo} alt="Safaricom" />
+    <img className="h-10 w-auto sm:h-11" src={safaricomLogo} alt="Safaricom" />
   </span>
 );
 
