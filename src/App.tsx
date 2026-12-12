@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeMpesaPhone } from './lib/mpesaPhone';
 import { PAYMENT_POLL_ATTEMPTS, PAYMENT_POLL_INTERVAL_MS, createPaymentReference, reducePaymentPoll, type PaymentView } from './lib/paymentFlow';
 
-const safaricomLogo = new URL('./assets/green-connect-mark.png', import.meta.url).href;
-
 type ScreenStep = 'landing' | 'verifying' | 'limits' | 'confirmation';
 
 interface LimitTier {
@@ -55,10 +53,6 @@ function isValidKenyanId(raw: string) {
   return /^\d{7,8}$/.test(raw.trim());
 }
 
-const SafaricomLogo = () => (
-  <img className="h-8 w-auto sm:h-10" src={safaricomLogo} alt="Safaricom" />
-);
-
 const Header: React.FC<{ step: ScreenStep; onBack: () => void }> = ({ step, onBack }) => (
   <header className="fixed inset-x-0 top-0 z-50 flex h-16 w-full items-center justify-between border-b-2 border-[#E2231A]/70 bg-white px-4 text-[#2E8B57] shadow-sm sm:px-6 lg:h-20 lg:px-10">
     <div className="flex min-w-0 items-center gap-2.5 lg:gap-4">
@@ -68,10 +62,9 @@ const Header: React.FC<{ step: ScreenStep; onBack: () => void }> = ({ step, onBa
         </button>
       )}
       <div className="flex min-w-0 items-center gap-2.5">
-        <SafaricomLogo />
         <div className="flex min-w-0 flex-col leading-none">
-          <span className="truncate text-sm font-bold tracking-tight sm:text-base lg:text-lg">Limit Booster</span>
-          <span className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-wider text-[#2E8B57] sm:text-[11px]">Fuliza • M-Shwari</span>
+          <span className="truncate text-sm font-bold tracking-tight sm:text-base lg:text-lg">FulizaLimit</span>
+          <span className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-wider text-[#2E8B57] sm:text-[11px]">Credit Services</span>
         </div>
       </div>
     </div>
@@ -106,7 +99,7 @@ const Landing: React.FC<{
     event.preventDefault();
     const formatted = normalizeKenyanPhone(phone);
     if (!formatted) {
-      setError('Please enter a valid Safaricom number (e.g., 0712 345 678 or 254712345678).');
+      setError('Please enter a valid Kenyan mobile number (e.g., 0712 345 678 or 254712345678).');
       phoneRef.current?.focus();
       return;
     }
@@ -124,9 +117,9 @@ const Landing: React.FC<{
       <div className="border-b border-[#B8E4AE]/50 bg-[#EDF8EB] px-4 pb-12 pt-5 sm:px-7 sm:pb-14 lg:flex lg:flex-col lg:justify-center lg:border-b-0 lg:border-r lg:px-10 lg:py-12">
         <div className="flex items-center justify-between gap-3">
           <div className="max-w-md lg:max-w-lg">
-            <span className="mb-2 inline-block rounded-full border border-[#B8E4AE] bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2E8B57] sm:text-xs">Safaricom Credit Services</span>
-            <h1 className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl lg:text-4xl">Boost Your Fuliza &amp; M-Shwari Limits Instantly!</h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm lg:mt-4 lg:text-base">Verify your Safaricom line and National ID number to check eligibility and request a higher credit limit tier.</p>
+            <span className="mb-2 inline-block rounded-full border border-[#B8E4AE] bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2E8B57] sm:text-xs">Credit Services</span>
+            <h1 className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl lg:text-4xl">Boost Your Credit Limit Instantly!</h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm lg:mt-4 lg:text-base">Verify your line and ID number to check eligibility and request a higher credit limit tier.</p>
           </div>
           <div className="lg:mt-8 lg:self-start"><WalletIllustration /></div>
         </div>
@@ -139,7 +132,7 @@ const Landing: React.FC<{
           <form onSubmit={submit} noValidate className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
-                <label htmlFor="phone-input" className="mb-1.5 block text-xs font-semibold text-slate-700">Safaricom Phone Number</label>
+                <label htmlFor="phone-input" className="mb-1.5 block text-xs font-semibold text-slate-700">Phone Number</label>
                 <input ref={phoneRef} id="phone-input" type="tel" inputMode="tel" value={phone} onChange={(e) => { setError(null); setPhone(e.target.value); }} placeholder="+254 7XX XXX XXX or 07XX..." className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm font-medium text-slate-900 focus:border-[#43B02A] focus:outline-none focus:ring-2 focus:ring-[#43B02A]/20" />
               </div>
               <div>
@@ -158,7 +151,7 @@ const Landing: React.FC<{
               <div key={label} className="rounded-xl border border-slate-100 bg-slate-50 p-2.5 sm:p-3"><span className="text-[11px] font-semibold text-slate-800 sm:text-xs">{label}</span></div>
             ))}
           </div>
-          <p className="mt-5 px-2 text-center text-[10px] leading-relaxed text-slate-400 sm:text-[11px]">*Standard terms and conditions apply. No personal data is permanently stored in this interface. Limit boost requests are subject to credit scoring and M-Pesa history.</p>
+          <p className="mt-5 px-2 text-center text-[10px] leading-relaxed text-slate-400 sm:text-[11px]">*Standard terms and conditions apply. No personal data is permanently stored in this interface. Limit boost requests are subject to credit scoring and payment history.</p>
         </div>
       </div>
     </section>
@@ -181,9 +174,9 @@ const Verifying: React.FC<{ phone: string; id: string; onComplete: () => void }>
   }, [onComplete]);
 
   const steps = [
-    'Connecting to Safaricom M-PESA & National ID registry...',
+    'Connecting to account and National ID registry...',
     `Verifying National ID (${id}) against phone number (${phone})...`,
-    'Checking Fuliza & M-Shwari credit eligibility score...',
+    'Checking credit eligibility score...',
     'Eligibility confirmed! Unlocking available limit tiers...',
   ];
 
@@ -193,7 +186,7 @@ const Verifying: React.FC<{ phone: string; id: string; onComplete: () => void }>
         <div className="mb-6 text-center">
           <div className="mx-auto mb-4 h-14 w-14 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
           <h2 className="text-lg font-extrabold text-slate-900 sm:text-xl">Verifying Account Details</h2>
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm">Checking records against Safaricom M-PESA &amp; credit eligibility...</p>
+          <p className="mt-1 text-xs text-slate-500 sm:text-sm">Checking records for credit eligibility...</p>
         </div>
         <div className="mb-6 h-2.5 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-2.5 rounded-full bg-gradient-to-r from-[#43B02A] to-[#2E8B57] transition-all duration-500" style={{ width: `${progress}%` }} /></div>
         <div className="space-y-3 rounded-2xl border border-[#B8E4AE] bg-[#F4FBF3] p-4 text-xs sm:text-sm">
@@ -231,7 +224,7 @@ const LimitSelection: React.FC<{
                   {tier.badge && <span className="rounded-full border border-[#B8E4AE] bg-white px-2 py-0.5 text-[10px] font-bold text-[#2E8B57]">{tier.badge}</span>}
                   <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs font-extrabold ${isSelected ? 'border-[#359420] bg-[#43B02A] text-white' : 'border-slate-300 bg-white text-transparent'}`}>{isSelected ? '✓' : ''}</span>
                 </div>
-                <div className="mt-0.5 text-[10px] text-slate-500 sm:text-xs">Fuliza &amp; M-Shwari Boost</div>
+                <div className="mt-0.5 text-[10px] text-slate-500 sm:text-xs">Credit Limit Boost</div>
               </div>
               <span className="text-[11px] font-bold text-[#2E8B57] sm:text-sm">Fee: KSh {formatKes(tier.fee)}</span>
             </button>
@@ -355,7 +348,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
           attempt: attempts,
         });
         if (next === 'failed' && data?.status === 'INSUFFICIENT_FUNDS') {
-          setDetail('The M-Pesa balance was not enough to complete this payment.');
+          setDetail('The mobile wallet balance was not enough to complete this payment.');
         }
         if (next !== 'awaiting') {
           if (next === 'timeout' && data?.status === 'PENDING') {
@@ -389,7 +382,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
   const send = async () => {
     const msisdn = normalizeMpesaPhone(phone);
     if (!msisdn) {
-      setDetail('Enter a Safaricom number such as 07XXXXXXXX before paying.');
+      setDetail('Enter a Kenyan mobile number such as 07XXXXXXXX before paying.');
       setPhase('failed');
       return;
     }
@@ -408,7 +401,7 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
         error?: string;
       } | null;
       if (!response.ok || typeof data?.transactionId !== 'string' || !data.transactionId) {
-        setDetail(typeof data?.error === 'string' ? data.error : 'M-Pesa could not start this payment.');
+        setDetail(typeof data?.error === 'string' ? data.error : 'The mobile payment could not be started.');
         setPhase('failed');
         return;
       }
@@ -421,10 +414,10 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
   };
 
   const statusCopy: Record<Exclude<CheckoutPhase, 'confirm' | 'submitting' | 'awaiting'>, string> = {
-    success: 'M-Pesa confirmed this payment.',
-    failed: detail ?? 'M-Pesa did not complete this payment.',
-    cancelled: 'The M-Pesa prompt was cancelled.',
-    timeout: detail ?? 'The M-Pesa prompt timed out before it was approved.',
+    success: 'The mobile payment was confirmed.',
+    failed: detail ?? 'The mobile payment did not complete.',
+    cancelled: 'The mobile payment prompt was cancelled.',
+    timeout: detail ?? 'The mobile payment prompt timed out before it was approved.',
     'network-error': detail
       ? `${detail} This payment has not been marked successful.`
       : 'The payment status could not be checked. This payment has not been marked successful.',
@@ -435,12 +428,12 @@ const StkModal: React.FC<{ open: boolean; fee: number; limit: number; phone: str
       <div role="dialog" aria-modal="true" aria-labelledby="stk-push-title" className="w-full max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-sm">
         <div className="px-5 pb-4 pt-5 text-center">
           <div id="stk-push-title" className="mb-2 text-xs font-extrabold uppercase tracking-widest text-[#2E8B57]">STK Push</div>
-          {phase === 'confirm' && <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">Confirm to receive an M-Pesa prompt on {phone}. Enter your M-Pesa PIN on your phone to approve it.</p>}
+          {phase === 'confirm' && <p className="rounded-xl bg-[#F4FBF3] p-3 text-xs leading-relaxed text-slate-700">Confirm to receive a payment prompt on {phone}. Enter your mobile wallet PIN on your phone to approve it.</p>}
           {(phase === 'submitting' || phase === 'awaiting') && (
             <div className="flex flex-col items-center justify-center py-3">
               <div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-[#EDF8EB] border-t-[#43B02A]" />
-              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'STK prompt initiated' : 'Sending M-Pesa prompt...'}</p>
-              {phase === 'awaiting' && <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600">Enter your M-Pesa PIN on your phone to confirm payment. Keep this window open while we verify it.</p>}
+              <p className="text-xs font-semibold text-[#2E8B57]">{phase === 'awaiting' ? 'Payment prompt initiated' : 'Sending payment prompt...'}</p>
+              {phase === 'awaiting' && <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600">Enter your mobile wallet PIN on your phone to confirm payment. Keep this window open while we verify it.</p>}
             </div>
           )}
           {phase === 'success' && (
@@ -486,7 +479,7 @@ const Confirmation: React.FC<{ session: VerificationSession; onDone: () => void 
     <div className="flex flex-col items-center text-center">
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#43B02A] text-2xl font-bold text-white shadow-md">✓</div>
       <h2 className="mb-2 text-xl font-extrabold text-slate-900 sm:text-2xl">Request Submitted Successfully!</h2>
-      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">Please wait 24 to 48 hours for your details to be updated. You will receive an SMS message upon successful update to access your new Fuliza & M-Shwari limit in your account.</p>
+      <p className="mb-5 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">Please wait 24 to 48 hours for your details to be updated. You will receive an SMS message when your new credit limit is ready.</p>
       <div className="w-full max-w-md space-y-3 rounded-2xl border border-[#B8E4AE] bg-[#F4FBF3] p-4 text-left sm:p-5">
         <SummaryRow label="Phone Number:" value={session.formattedPhone} />
         <SummaryRow label="Requested Limit:" value={`KSh ${formatKes(session.selectedTier.limit)}`} />

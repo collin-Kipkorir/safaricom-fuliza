@@ -74,7 +74,7 @@ describe('Kenyan phone normalization', () => {
     expect(normalizeMpesaPhone(input)).toBe(expected);
   });
 
-  it('rejects numbers that are not Safaricom 07 mobiles', () => {
+  it('rejects invalid Kenyan mobile numbers', () => {
     expect(normalizeMpesaPhone('0112345678')).toBeNull();
     expect(normalizeMpesaPhone('254112345678')).toBeNull();
     expect(normalizeMpesaPhone('+25471234567')).toBeNull();

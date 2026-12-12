@@ -1,6 +1,6 @@
 # Limit Options Demo
 
-A sample interface for exploring illustrative limit tiers. Account verification in the browser is a local walkthrough. The processing fee is collected with a Paylor M-Pesa STK Push when the server credentials below are set.
+A sample interface for exploring illustrative limit tiers. Account verification in the browser is a local walkthrough. The processing fee is collected through a mobile payment STK Push when the server credentials below are set.
 
 ## Paylor setup
 

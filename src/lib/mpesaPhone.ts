@@ -1,4 +1,4 @@
-/** Convert accepted Safaricom inputs to the 2547XXXXXXXX form Paylor expects. */
+/** Convert accepted Kenyan mobile inputs to the 2547XXXXXXXX form the payment API expects. */
 export function normalizeMpesaPhone(raw: string): string | null {
   const compact = raw.trim().replace(/[\s-]/g, '');
   if (!compact || !/^\+?\d+$/.test(compact)) return null;
