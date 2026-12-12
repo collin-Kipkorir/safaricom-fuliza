@@ -117,9 +117,9 @@ const Landing: React.FC<{
       <div className="border-b border-[#B8E4AE]/50 bg-[#EDF8EB] px-4 pb-12 pt-5 sm:px-7 sm:pb-14 lg:flex lg:flex-col lg:justify-center lg:border-b-0 lg:border-r lg:px-10 lg:py-12">
         <div className="flex items-center justify-between gap-3">
           <div className="max-w-md lg:max-w-lg">
-            <span className="mb-2 inline-block rounded-full border border-[#B8E4AE] bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2E8B57] sm:text-xs">Credit Services</span>
-            <h1 className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl lg:text-4xl">Boost Your Credit Limit Instantly!</h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm lg:mt-4 lg:text-base">Verify your line and ID number to check eligibility and request a higher credit limit tier.</p>
+            <span className="mb-2 inline-block rounded-full border border-[#B8E4AE] bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2E8B57] sm:text-xs">Increase FulizaLimit</span>
+            <h1 className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl lg:text-4xl">Boost Your FulizaLimit Instantly!</h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm lg:mt-4 lg:text-base">Verify your line and ID number to check eligibility and request a higher Fulizalimit tier.</p>
           </div>
           <div className="lg:mt-8 lg:self-start"><WalletIllustration /></div>
         </div>
